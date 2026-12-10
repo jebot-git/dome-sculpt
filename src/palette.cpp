@@ -1077,6 +1077,12 @@ void SpatialPalette::raster(const EditorState &s) {
       if (history_switch)
         tile(history_branches_tab, history.show_branches && !history.open_branch ? "Timeline" : "Branches",
              hovered(history_branches_hit));
+      if (const auto &target = history.return_graph) {
+        const auto label = target->page == Page::Layers ? "Back to layers" :
+            target->page == Page::Materials ? "Back to materials" :
+            target->page == Page::Shapes ? "Back to shape keys" : "Back to rig joints";
+        tile(history_return_tile, label, hovered(history_return_hit));
+      }
       if (!draft && history.open_branch) {
         text(320*unit_, 236*unit_, heading("Branch ending at state " + std::to_string(history.open_branch)), fg);
         text(320*unit_, 282*unit_, history.press ? "Release on the state to restore" :
@@ -2377,7 +2383,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":history:" + std::to_string(history.page) + ":" + std::to_string(history.pages) +
           ":" + std::to_string(history.press ? history.press->hit : -1) + ":" +
           std::to_string(history.branch_count) + ":" + std::to_string(history.show_branches) + ":" +
-          std::to_string(history.open_branch) + ":" + std::to_string(history.branch_page);
+          std::to_string(history.open_branch) + ":" + std::to_string(history.branch_page) + ":" +
+          std::to_string(history.return_graph ? int(history.return_graph->page) : -1);
       const auto add_target = [&](const spatial_workspace::HistoryTarget &target) {
         for (const auto *name : {&target.object, &target.field, &target.layer, &target.joint})
           signature += ":" + std::to_string(name->size()) + ":" + *name;

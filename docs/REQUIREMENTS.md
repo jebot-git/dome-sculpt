@@ -8,6 +8,11 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+History provides a direct return to the originating Layers, Materials,
+Shape keys, or Rig joints graph. Returning rebuilds the controls from the
+live scene. Changing the active object or restoring an archived branch
+clears the previous return action.
+[History return evidence](validation/spatial-history-graph-return-20261210.json)
 The mounted Rig Joints workflow includes selecting an influence, painting
 with Tools open, cancelling incomplete work, saving the accepted weights
 and returning to the joint graph.

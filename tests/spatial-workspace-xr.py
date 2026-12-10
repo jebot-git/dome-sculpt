@@ -680,7 +680,7 @@ samples = {
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74, 92, 97, 108, 117),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
-    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66, 74, 85, 88),
+    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66, 74, 85, 88, 95),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'material-membership': (6, 13, 18, 20, 24, 30, 33, 40, 46, 53, 60),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
@@ -765,13 +765,24 @@ for eye in ('0', '1'):
             'Tools remains mounted before, during and after the stroke')
         wrist, tools, returned = (images[frame][eye]['node_cards_backing_pixels'] for frame in ('24', '54', '66'))
         assert abs(wrist - returned) < 128 and abs(wrist - tools) > 500, (eye, wrist, tools, returned)
-        branch, reopened, parent = (images[frame][eye] for frame in ('74', '85', '88'))
-        assert images['79'][eye]['backing_pixels'] < branch['backing_pixels'] / 2, 'The tray must close before reopening'
-        assert branch['joint_heading_pixels'] > 35 and branch['joint_heading'] == reopened['joint_heading'], (
-            'Reopen must retain the scoped joint branch', eye, branch, reopened)
-        assert branch['joint_child_accent_pixels'] > 25 and reopened['joint_child_accent_pixels'] > 25, (
-            'Reopen must retain the active child joint', eye, branch, reopened)
-        assert parent['joint_heading'] != reopened['joint_heading'], 'Parent must return to the full joint graph'
+        branch, reopened, returned, parent = (images[frame][eye] for frame in ('74', '85', '88', '95'))
+        assert images['79'][eye]['backing_pixels'] < branch['backing_pixels'] / 2, 'History must close before reopening'
+        assert reopened['hash'] != branch['hash'], 'Reopen must restore History'
+        assert branch['joint_heading_pixels'] > 35 and branch['joint_heading'] == returned['joint_heading'], (
+            'Return from History must retain the scoped joint branch', eye, branch, returned)
+        assert branch['joint_child_accent_pixels'] > 25 and returned['joint_child_accent_pixels'] > 25, (
+            'Return from History must retain the active child joint', eye, branch, returned)
+        assert parent['joint_heading'] != returned['joint_heading'], 'Parent must return to the full joint graph'
+        # A controller must be able to see the return control as well as hit it.
+        _, size, _, rgb = (output / f'runtime.json.tools-85-{eye}.ppm').read_bytes().split(b'\n', 3)
+        width, height = map(int, size.split())
+        scale = width / (2 * .69 * math.tan(.6))
+        center = .182 if eye == '0' else .118
+        x0, x1 = (round(width * .5 + (center + (u - .5) * .402) * scale) for u in (.36, .64))
+        y0, y1 = (round(height * .5 - (-.08 + (.5 - v) * .402) * scale) for v in (.28, .327))
+        offsets = (3 * (y * width + x) for y in range(y0, y1) for x in range(x0, x1))
+        assert sum(min(rgb[offset:offset + 3]) > 180 for offset in offsets) > 50, (
+            'Reopened History must display the return label', eye)
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame not in (41, 51, 54)]
         images = state['workspace_images']

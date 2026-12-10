@@ -70,6 +70,10 @@ weights. Use a disposable project for this test.
 Open the joint's children, select a child, close the tray, and mount it on
 the other hand. Check that the same branch and child are visible and **Parent**
 returns to the originating joint.
+From a joint branch, open **History**, close and remount it, then use
+**Back to rig joints**. The scoped branch and selected child should still
+be in view. Repeat with Layers, Materials, and Shape keys. Restore an
+archived branch and use Nodes to inspect the restored object.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,
 save and return to its card. Duplicate a key, arm its brush and Undo with
 Tools mounted. Check that the restored key is named and must be armed before

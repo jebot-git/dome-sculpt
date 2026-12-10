@@ -25,13 +25,11 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The current oneAPI Release candidate passed 91 selected tray and node
-checks on Arc A770, including 44 hardware-rendered synthetic OpenXR cases.
-The new mounted cleanup workflow saved byte-identical projects on Arc A770
-and UHD 770. The private DomeD Wayland test covered the same worker through
-the universal menu. Physical stereo, controller reach and readability remain
-to be verified.
-[Current Release evidence](validation/mounted-skin-cleanup-20261210.json)
+The latest oneAPI Release candidate retains the originating object graph
+when History is opened and remounted. Arc A770 and UHD 770 replays return
+to the same selected joint and save byte-identical project archives.
+Physical stereo, controller reach and readability remain to be verified.
+[Current Release evidence](validation/spatial-history-graph-return-20261210.json)
 
 The earlier oneAPI Release preflight passed 92 selected checks on Arc A770 across the
 initial run and the rerun after fixing the synthetic remesh timing. These
@@ -108,6 +106,14 @@ Selection mounted reveal the restored row. **Show active** returns to that
 row after paging away or collapsing its group. The marker stays visible on
 both selected and unselected rows.
 [History to Selection evidence](validation/spatial-history-selection-reveal-20261210.json)
+
+Open **History** from Layers, Materials, Shape keys, or Rig joints to get a
+direct return to that graph. Use it after inspecting states, saving, or
+undoing and redoing a change on the same object. It returns to the browsed
+page or joint branch when that context is still valid. The return is
+available after closing and reopening History on either hand. Switching the
+editing object or restoring an archived branch clears it.
+[History return evidence](validation/spatial-history-graph-return-20261210.json)
 
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.

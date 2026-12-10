@@ -248,6 +248,10 @@ struct HistoryBranchCard {
   size_t states = 0;
   size_t selected_count = 1;
 };
+struct HistoryGraphReturn {
+  Page page;
+  uint64_t active_object;
+};
 struct HistoryTimeline {
   std::array<HistoryCard, history_page_size> cards{};
   size_t count = 0;
@@ -259,6 +263,7 @@ struct HistoryTimeline {
   uint64_t open_branch = 0;
   size_t branch_page = 0;
   std::optional<HistoryCard> fork;
+  std::optional<HistoryGraphReturn> return_graph;
 };
 
 inline constexpr size_t projection_page_size = 6;
@@ -698,6 +703,7 @@ struct TrayLocation {
   } object_graph;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
+  std::optional<HistoryGraphReturn> history_return_graph;
   TransformMode transform_mode;
   bool graph_selecting, selection_multi, show_branches, topology_return_to_nodes;
   std::weak_ptr<const AssetWork> remesh_work;
@@ -801,6 +807,7 @@ inline bool tab_enabled(const View &view, Page page) {
 }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr Tile history_save_tile{.025f, .03f, .22f, .09f};
+inline constexpr Tile history_return_tile{.31f, .277f, .38f, .056f};
 inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hit + 1,
                      texture_sets_tab_hit = projection_tab_hit + 1, layers_tab_hit = texture_sets_tab_hit + 1,
                      shapes_tab_hit = layers_tab_hit + 1, joints_tab_hit = shapes_tab_hit + 1,
@@ -864,6 +871,7 @@ inline constexpr int history_branches_hit = first_slot + int(history_newer) + 1;
 inline constexpr int history_branch_first = history_branches_hit + 1;
 inline constexpr int history_browse_first = history_branch_first + int(history_branch_limit);
 inline constexpr int history_restore_fork_hit = history_browse_first + int(history_branch_limit);
+inline constexpr int history_return_hit = history_restore_fork_hit + 1;
 inline constexpr Tile history_fork_tile{.34f, .488f, .32f, .092f};
 inline constexpr Tile history_branch_tile(size_t i) {
   return {.03f, .344f + float(i) * .100f, .94f, .087f};
@@ -1664,6 +1672,8 @@ inline int hit(const View &view, float u, float v) {
   }
   if (page == Page::History && view.document_enabled[2] && history_save_tile.contains(u, v))
     return node_document_first + 2;
+  if (page == Page::History && view.history.return_graph && history_return_tile.contains(u, v))
+    return history_return_hit;
   if (page == Page::History && view.draft.kind == Draft::None && view.history.branch_count) {
     if (history_branches_tab.contains(u, v)) return history_branches_hit;
     if (view.history.show_branches && !view.history.open_branch) {

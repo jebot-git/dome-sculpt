@@ -58,6 +58,12 @@ bool workspace_history_available(const spatial_workspace::View &view) {
       !view.cut_placing && !view.cut_press;
 }
 
+bool has_object_graph(const SculptObject &object, spatial_workspace::Page page) {
+  using spatial_workspace::Page;
+  return page == Page::Layers || (object.mesh_active && object.painted &&
+      (page != Page::Joints || (object.deformation && object.deformation->skeleton)));
+}
+
 float expression_weight_at(float u) {
   const auto box = spatial_workspace::expression_weight_tile;
   return std::clamp((u - box.x) / box.width, 0.f, 1.f);
@@ -660,6 +666,11 @@ void Document::update_spatial_history_locked() {
   auto &view = *state_.workspace;
   auto &timeline = view.history;
   if (view.draft.kind != Draft::None) return;
+  if (const auto &target = timeline.return_graph) {
+    const auto object = std::ranges::find(scene_.objects(), view.object_nodes.object, &SculptObject::id);
+    if (target->active_object != scene_.active().id || object == scene_.objects().end() ||
+        !has_object_graph(*object, target->page)) timeline.return_graph.reset();
+  }
   timeline.branch_count = history_branches_.count;
   if (!timeline.branch_count) timeline.show_branches = false;
   const HistoryBranch *opened = nullptr;
@@ -892,8 +903,7 @@ void Document::update_spatial_object_nodes_locked() {
   if (!shapes) nodes.weight_drag.reset();
   if (view.page != Page::Layers) nodes.delete_review.reset();
   const auto object = std::ranges::find(scene_.objects(), nodes.object, &SculptObject::id);
-  if (object == scene_.objects().end() || ((shapes || joints || materials) && (!object->mesh_active || !object->painted)) ||
-      (joints && (!object->deformation || !object->deformation->skeleton))) {
+  if (object == scene_.objects().end() || !has_object_graph(*object, view.page)) {
     if (object != scene_.objects().end() && view.graph.selected != NodeKey{object->id, false})
       focus_spatial_graph_node_locked({object->id, false});
     nodes = {};
@@ -1965,6 +1975,7 @@ void Document::dismiss_spatial_workspace_locked() {
                      nodes.inspected_material, nodes.joints.scope, nodes.paint},
     .graph_page = graph.link ? graph.link->page : graph.page, .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
+    .history_return_graph = view.page == Page::History ? history.return_graph : std::nullopt,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
@@ -1991,9 +2002,11 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   }
   restore_spatial_graph_location_locked(view.graph, *location);
   if (view.page == Page::Projection && location->active_object != scene_.active().id) view.page = Page::Tools;
-  if (object_nodes_page(view.page)) {
+  if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
+  if (object_nodes_page(view.page) || view.history.return_graph) {
     if (location->active_object != scene_.active().id) {
-      view.page = Page::Nodes;
+      if (view.page == Page::History) view.history.return_graph.reset();
+      else view.page = Page::Nodes;
       return;
     }
     const auto &saved = location->object_graph;
@@ -3215,6 +3228,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           action == joints_tab_hit ? Page::Joints : Page::Layers;
     }
   } else if (action >= 0 && action < int(tabs.size())) {
+    if (Page(action) == Page::History && view->page != Page::History) {
+      view->history.return_graph = object_nodes_page(view->page)
+          ? std::optional{HistoryGraphReturn{view->page, scene_.active().id}} : std::nullopt;
+    }
     if (view->page == Page::Nodes && Page(action) == Page::Nodes && view->graph.can_show_active)
       reveal_spatial_active_node_locked();
     if (view->page == Page::Selection && Page(action) == Page::Nodes) {
@@ -3724,7 +3741,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::History: {
       auto &timeline = view->history;
-      if (action == history_branches_hit) {
+      if (action == history_return_hit && timeline.return_graph) {
+        view->page = timeline.return_graph->page;
+        timeline.return_graph.reset();
+      } else if (action == history_branches_hit) {
         if (timeline.open_branch) timeline.open_branch = 0;
         else timeline.show_branches = !timeline.show_branches;
       } else if (timeline.open_branch) {

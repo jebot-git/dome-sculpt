@@ -885,8 +885,10 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 64: return {{.125f, .075f}}; // Return to Wrist in Joints
     case 68: return {{.88f, .34f}};   // Children of Wrist
     case 72: case 73: return {{.18f, .498f}}; // Focus Hand within the branch
-    case 76: return {{.90f, .075f}};  // Close the tray
-    case 86: return {{.12f, .34f}};   // Parent after reopening the tray
+    case 75: return {{.70f, .22f}};   // History from the Hand graph
+    case 77: return {{.90f, .075f}};  // Close History
+    case 86: return {{.50f, .305f}};  // Back to rig joints after reopening
+    case 92: return {{.12f, .34f}};   // Parent after returning from History
     default: return {};
     }
   }
@@ -1822,7 +1824,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : joint_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
-        frame == 74 || frame == 79 || frame == 85 || frame == 88
+        frame == 74 || frame == 79 || frame == 85 || frame == 88 || frame == 95
       : material_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 33 || frame == 37 || frame == 40 || frame == 50 || frame == 53
@@ -1930,7 +1932,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
-    const bool captures_joint_heading = joint_nodes_fixture() && (frame == 74 || frame == 85 || frame == 88);
+    const bool captures_joint_heading = joint_nodes_fixture() && (frame == 74 || frame == 88 || frame == 95);
     if ((shape_nodes_fixture() && (frame == 108 || frame == 117)) || captures_joint_heading) {
       // Capture the panel heading above the cards, clear of the pointer.
       const auto perspective = .69f * std::tan(.6f);
@@ -2122,7 +2124,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
                                    frame == 47 || frame == 57 || frame == 66 || frame == 69 || frame == 108 || frame == 117)) ||
         (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
-        (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66)) ||
+        (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 || frame == 85)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (material_membership_fixture() && (frame == 30 || frame == 33 || frame == 40 || frame == 46 ||
                                            frame == 53 || frame == 60)) ||
@@ -2435,6 +2437,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (paint_tools_fixture()) focus_at = 125;
   if (shape_nodes_fixture()) focus_at = 125;
+  if (joint_nodes_fixture()) focus_at = 97;
   if (node_navigation_fixture() || history_selection_fixture()) focus_at = 109;
   if (project_tray_fixture()) focus_at = 207;
   if (layer_nodes_fixture()) focus_at = 117;

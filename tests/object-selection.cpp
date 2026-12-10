@@ -539,6 +539,9 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  click(material_layers_tile);
  check(doc.frame().state->workspace->page == Page::Materials && nodes().page == 1 && nodes().active == 7,
        "Returning to Materials keeps the chosen field in view");
+ click(tab(size_t(Page::History))); click(history_return_tile);
+ check(doc.frame().state->workspace->page == Page::Materials && nodes().page == 1 && nodes().active == 7 &&
+       doc.copy_scene().encode() == selected.encode(), "History returns to the same material field without editing it");
  control(2);
  check(doc.frame().state->controls.parameter == VrParameter::Roughness &&
        doc.frame().state->controls.title.find("Field 7") != std::string::npos &&
@@ -730,6 +733,9 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(doc.frame().state->workspace->page == Page::Layers && layers().page == 1 && layers().nodes[1].id == wanted &&
        layers().active == source.active().volume->active_layer(),
        "Reopening a browsed Layers page does not jump back to the untouched active layer");
+ click(tab(size_t(Page::History))); click(history_return_tile);
+ check(doc.frame().state->workspace->page == Page::Layers && layers().page == 1 && layers().nodes[1].id == wanted &&
+       layers().active == original_layer, "History returns to the browsed layers even when the active layer is off-page");
  aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
  check(layers().press && layers().press->node == wanted, "The card press captures its stable layer ID");
  aim(object_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
@@ -1215,6 +1221,9 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  click(projection_page_tile(false));
  check(key_graph().material == "Key 8" && key_graph().active == 7,
        "The weight slider identifies its key when the selected card is on another page");
+ click(tab(size_t(Page::History))); click(history_return_tile);
+ check(doc.frame().state->workspace->page == Page::Shapes && key_graph().page == 0 && key_graph().material == "Key 8" &&
+       doc.copy_scene().encode() == base, "History returns to the browsed shape key page and retains the active target");
  click(projection_page_tile(true));
  control(2);
  check(doc.frame().state->controls.parameter == VrParameter::ShapeMirror && doc.frame().state->controls.value[3] == 7,
@@ -1572,7 +1581,15 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
        "Children displays the selected joint's immediate hierarchy");
  click(object_node_tile(0));
  check(graph().active == 3 && graph().joints.parent == 7, "The child becomes the actual active rig joint");
+ click(tab(size_t(Page::History)));
+ const auto return_graph = doc.frame().state->workspace->history.return_graph;
+ check(return_graph && return_graph->page == Page::Joints,
+       "History offers a direct return to the originating joint graph");
  click(close_tab); mount(1);
+ check(doc.frame().state->workspace->page == Page::History &&
+       doc.frame().state->workspace->history.return_graph.has_value(),
+       "Closing and reopening History on the other hand keeps the return control");
+ click(history_return_tile);
  check(doc.frame().state->workspace->owner == 1 && doc.frame().state->workspace->page == Page::Joints &&
        graph().joints.scope == 7 && graph().active == 3 && graph().count == 1 && !graph().press &&
        doc.copy_scene().encode() == base,
@@ -1614,7 +1631,13 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(displayed_history_card(doc, -1).edit == Edit::PoseJoint &&
        displayed_history_card(doc, -1).target.joint == "Wrist" && displayed_history_card(doc, 0).target.joint == "Wrist",
        "History records the authored pose as a joint edit and names Wrist");
- click(tab(size_t(Page::Nodes))); click(joints_tab);
+ click(history_node(0));
+ check(doc.copy_scene().encode() == base && doc.frame().state->workspace->history.return_graph.has_value(),
+       "Undo in History keeps the same joint graph available");
+ click(history_node(2));
+ click(history_return_tile);
+ check(doc.copy_scene().encode() == posed.encode() && doc.frame().state->workspace->page == Page::Joints &&
+       graph().page == 1 && graph().active == 7, "Redo and return recover the live pose and original joint page");
  check(doc.undo() && doc.wait_mesh(), "The weight stroke starts from the original rig pose");
  control(2);
  check(doc.frame().state->weights.locks[7] && graph().nodes[1].locked,
@@ -1721,11 +1744,14 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(doc.undo(), "The weight stroke can become an archived branch");
  doc.object_visibility(source.objects()[2].id, false);
  const auto forked = doc.copy_scene().encode();
- click(tab(size_t(Page::History))); click(history_branches_tab);
+ click(joints_tab); click(tab(size_t(Page::History))); click(history_branches_tab);
+ check(tools().history.return_graph.has_value(), "The originating graph remains available while browsing branches");
  check(tools().history.branches[0].target.joint == "Wrist", "The branch list keeps the accepted stroke's joint");
  click(history_browse_tile(0));
  check(tools().history.cards[0].target.joint == "Wrist", "Browsing the archived state previews the painted joint");
  click(history_card_tile(0));
+ check(!tools().history.return_graph && !tools().object_nodes.object,
+       "Restoring an archived branch drops the old graph even when it reuses the same object and joint indices");
  click(tab(size_t(Page::Tools)));
  check(tools().weight_paint.available && !tools().weight_paint.object && doc.frame().state->rig_joint == 7 &&
        doc.copy_scene().encode() == painted.encode(),
@@ -1748,6 +1774,15 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  click(node_tile(object_nodes, *reference)); click(joints_tab); click(object_node_tile(3));
  check(!graph().editable && !graph().can_activate && graph().active == 3 && doc.frame().state->rig_joint == 7,
        "Locked rig hierarchy inspection leaves the active mesh's joint target intact");
+ click(tab(size_t(Page::History))); click(history_return_tile);
+ check(tools().page == Page::Joints && graph().active == 3 && graph().object == source.objects()[1].id &&
+       !graph().editable && doc.frame().state->rig_joint == 7,
+       "History returns to the read-only rig without taking the editing target");
+ click(tab(size_t(Page::History)));
+ doc.select_object(source.objects()[2].id);
+ click(history_return_tile);
+ check(tools().page == Page::History && !tools().history.return_graph,
+       "Changing the active mesh removes the old return action");
  doc.finish_spatial();
 }
 

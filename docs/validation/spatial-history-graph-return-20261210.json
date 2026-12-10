@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-10",
+  "baseline": "c916a394979eeec359cd16daf39af1f958e03e8f",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "08916b6d47fa365043b94a328714009853adcd5d5371d62b366b6939506cf6aa",
+  "baseline_application_sha256": "58e22510448cf2023aa3acf741c240fb484573a4b8c8c66266e372c315e9c3ff",
+  "synthetic_runtime_sha256": "fbb9fe83e7592f983ca0eda872d74d72a7f63f7b8ef588b85054dc6803ce27d3",
+  "native_helper_sha256": "cbae411577a36ec0f44c33625e1109d64441c2848fc6611572af57ddf00eef1c",
+  "native_uhd_770": {
+    "checks_passed": {
+      "joint-nodes": 57,
+      "layer-nodes": 66,
+      "material-nodes": 26,
+      "shape-nodes": 75,
+      "history-selection": 42,
+      "tray-location": 24
+    },
+    "coverage": "Return to paged Layers, Materials and Shape keys. Reopen History on the other hand and return to the scoped joint branch. Preserve the authoring target for same-object Undo/Redo and locked rig inspection. Discard the return after an active-object change or archived branch restoration."
+  },
+  "scoped_host_sanitizers": {
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "device": "Intel UHD Graphics 770",
+    "instrumented_sources": [
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp",
+      "tests/object-selection.cpp"
+    ],
+    "checks_passed": {
+      "joint-nodes": 57,
+      "layer-nodes": 66,
+      "material-nodes": 26,
+      "shape-nodes": 75,
+      "history-selection": 42,
+      "tray-location": 24
+    },
+    "executable_sha256": "d25a46c8a46d7e43042ab81f511c27f621c19f2fe76b0a5da1a68f8cedf61eb5",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The joint replay matched twelve allocations totaling 324588 bytes."
+  },
+  "openxr": {
+    "test": "spatial-joint-nodes-openxr",
+    "coverage": "Save the accepted weight stroke, return to Rig joints, browse Wrist's children and select Hand. Open History, close it, reopen it and use Back to rig joints. The return restores the Wrist branch and Hand highlight. Parent returns to Wrist on the full joint page.",
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "returned_heading_matches_by_eye": [
+        true,
+        true
+      ],
+      "active_child_accent_before_history_by_eye": [
+        135,
+        150
+      ],
+      "active_child_accent_after_return_by_eye": [
+        135,
+        150
+      ],
+      "saved_archive_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+      "return_label_foreground_pixels_by_eye": [
+        107,
+        107
+      ]
+    },
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "returned_heading_matches_by_eye": [
+        true,
+        true
+      ],
+      "active_child_accent_before_history_by_eye": [
+        135,
+        150
+      ],
+      "active_child_accent_after_return_by_eye": [
+        135,
+        150
+      ],
+      "saved_archive_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+      "return_label_foreground_pixels_by_eye": [
+        107,
+        107
+      ]
+    },
+    "uhd_770_baseline": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "returned_heading_matches_by_eye": [
+        false,
+        false
+      ],
+      "active_child_accent_before_history_by_eye": [
+        135,
+        150
+      ],
+      "active_child_accent_after_return_by_eye": [
+        0,
+        0
+      ],
+      "saved_archive_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+      "return_label_foreground_pixels_by_eye": [
+        0,
+        0
+      ]
+    }
+  },
+  "remaining_validation": "Physical-headset stereo, tracking, legibility, reach and both-hand ergonomics.",
+  "arc_a770_gpu_release": {
+    "ctest_cases_passed": 91,
+    "hardware_rendered_synthetic_openxr_cases": 44,
+    "scope": "Registered spatial trays and authoring tests, object selection and controller-mounted texture paint. The named software OpenGL rendering reference is outside this run.",
+    "focused_reruns": "Arc A770 and UHD 770 also passed the final visible-label assertion on both eyes."
+  }
+}
