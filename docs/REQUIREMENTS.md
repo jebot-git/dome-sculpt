@@ -9,6 +9,14 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Texture-set layer edits from Tools use the same mounted progress controls as
+sculpt masks. Add paint layer, Next paint layer and Layer visible keep the
+same Cancel work and Save when ready when Tools moves to the other hand or
+reopens after tracking loss. History names each operation and the material
+field. On completion, the brush follows the visible layer in the same field.
+Hiding that layer or changing fields while Tools is closed disarms the brush.
+[Paint layer handoff evidence](validation/spatial-paint-layer-handoff-20261210.json)
+
 Sculpt Tools retains an armed brush for the same object and layer across a
 deliberate close or focused grip tracking loss. Fill, Clear and Invert mask
 keep their Cancel work and Save when ready controls available on the other

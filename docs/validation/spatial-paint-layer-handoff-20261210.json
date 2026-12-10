@@ -1,0 +1,128 @@
+{
+  "date": "2026-12-10",
+  "baseline": "39552660e78ea63406506200564315b15952b505",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "acc5307b92de6b104a1e4176f5db98958a4ebf1989c45eb68d5d359166c21758",
+  "synthetic_runtime_sha256": "3fb96db4d6f6a212e5d5bbf033f4de3297f740d65189567b64d535f41b63902b",
+  "native_helper_sha256": "d7e9e9511d6744a71bcb9700b493667c3dc4b48d5572cce7590e61c1f5a3a207",
+  "arc_a770_gpu_release": {
+    "passed": 169,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-paint-layer-handoff",
+      "spatial-paint-layer-handoff-openxr",
+      "spatial-paint-tools-openxr",
+      "texture-paint-mounted-controller",
+      "spatial-mask-tray",
+      "spatial-sculpt-tools-openxr",
+      "spatial-tray-location",
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-project-tray-openxr"
+    ],
+    "initial_passes": 168,
+    "rerun_passes": 15,
+    "corrected_test_assertion": "spatial-history now expects the Add paint layer label where it previously expected a generic Scene edit. The application and synthetic runtime hashes stayed identical."
+  },
+  "native_uhd_770": {
+    "passes_by_fixture": {
+      "paint": 21,
+      "mask": 37
+    },
+    "consecutive_passing_repetitions_per_fixture": 10,
+    "repeat_helper_sha256": "d4f99e1a687f1805f42c18cbc2f5fbd5a84e7170378018a0cdcb4259f531e13d",
+    "scope": "Track the same gated texture-set layer job after grip loss or Escape, exercise ordered Save and Cancel, complete while closed, reject held input and stale brush targets, and disarm the brush for a hidden layer. Also exercise the sculpt-mask job through the shared Tools path."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "paint": 21,
+      "mask": 37
+    },
+    "history_checks_passed": 72,
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-sculpt.cpp",
+      "src/document-texture-sets.cpp"
+    ],
+    "executable_sha256": "522c34f4727ae68ecdb34f232cc23d8cf5ec5c2ca139566a89a330bb537044ac",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_paint_layer_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 61,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            200.5831936796744,
+            -128.38744904854283
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            131.80841513047642,
+            -195.53512360724233
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "4de58945acfbdde4a7ebce22b498f3447831eb92c26c2fa7be181005321cb319",
+      "reopened_sha256": "4de58945acfbdde4a7ebce22b498f3447831eb92c26c2fa7be181005321cb319"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 61,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            200.5831936796744,
+            -128.38744904854283
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            131.80841513047642,
+            -195.53512360724233
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "4de58945acfbdde4a7ebce22b498f3447831eb92c26c2fa7be181005321cb319",
+      "reopened_sha256": "4de58945acfbdde4a7ebce22b498f3447831eb92c26c2fa7be181005321cb319"
+    },
+    "scope": "Arm the separate paint field from Nodes, add a layer, lose the original tray holder, remount, select the next layer and Undo and Redo the selection in History. Save agrees byte for byte with the native operation oracle. Both eyes see the tray absent during tracking loss, and cold Open preserves the entire scene."
+  },
+  "private_nested_dome_d": {
+    "renderer": "Dome compositor renderer: vulkan (zink Vulkan 1.4(Intel(R) Arc(tm) A770 Graphics (DG2) (INTEL_OPEN_SOURCE_MESA)))",
+    "compositor_sha256": "3a8f84af9e4e9dc62ba3d775646f1a1aca13c79f5c90478ec7e52244e1ca54f8",
+    "passes": 7,
+    "checks": [
+      "Native FLTK Wayland window uses Dome Sculpt application identity",
+      "The DomeD universal menu offers paint-layer creation on the selected field",
+      "The native Wayland Add layer command saves the accepted change",
+      "Universal Next layer and Save preserve all other fields and paint",
+      "Universal Undo restores the previous active layer byte for byte",
+      "Universal Redo restores the accepted active layer byte for byte",
+      "The native Wayland client closes cleanly"
+    ],
+    "saved_sha256": "4de58945acfbdde4a7ebce22b498f3447831eb92c26c2fa7be181005321cb319",
+    "scope": "Native Wayland universal-menu Add layer, Next layer, Save, Undo and Redo produce the same scene as the two OpenXR replays."
+  },
+  "physical_headset": "Pending"
+}

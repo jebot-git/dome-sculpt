@@ -22,6 +22,7 @@ node_values = mode == 'node-values'
 sculpt_tools = mode == 'sculpt-tools'
 brush_sliders = mode == 'brush-sliders'
 paint_tools = mode == 'paint-tools'
+paint_layer_handoff = mode == 'paint-layer-handoff'
 polygon_tools = mode == 'polygon-tools'
 retopo_tools = mode == 'retopo-tools'
 uv_handoff = mode == 'uv-handoff'
@@ -68,7 +69,7 @@ readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
-    polygon_tools or uv_tools or sculpt_tools or
+    polygon_tools or uv_tools or sculpt_tools or paint_layer_handoff or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
 ) else 54
@@ -145,7 +146,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or detail_tray or material_membership or
-                        material_grid or shape_weight or node_actions or node_ungroup or files_import_handoff or sculpt_tools or uv_handoff or uv_remount or bake_tray or
+                        material_grid or shape_weight or node_actions or node_ungroup or files_import_handoff or sculpt_tools or paint_layer_handoff or uv_handoff or uv_remount or bake_tray or
                         skin_tray or skin_cleanup or rig_fit_tray) else frames
     cancel_frame = 40 if rig_fit_tray else 37 if creator_tray or files_import_handoff else 30 if add_sculpt else 34 if skin_cleanup else 27 if node_ungroup else 23 if selection_inspect else None
     if cancel_frame:
@@ -727,6 +728,22 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = before['objects'][0]['volume']['sculpt_controls']
         expected.update(mask_edit=True, mask_strength=settings['mask_strength'])
         assert before == after, 'The sliders must preserve samples, masks and paint'
+    elif paint_layer_handoff:
+        initial = config / 'before.dsculpt'
+        initial.write_bytes(original)
+        expected = config / 'expected.dsculpt'
+        subprocess.run([str(helper), '--paint-layer-handoff-oracle', str(initial), str(expected)], env=env, check=True)
+        assert destination.read_bytes() == expected.read_bytes(), (
+            'Add, Next, Undo and Redo must save exactly the intended paint field and selected layer')
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open must retain the exact paint field'
     elif sculpt_tools or paint_tools:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial_scene, final_scene = (document.get('payload', document) for document in (source, saved))
@@ -793,7 +810,7 @@ wait_frames = sum(state.get(key, 0) for key in (
     'cut_tray_wait_frames', 'bake_tray_wait_frames', 'layer_detail_wait_frames', 'detail_tray_wait_frames',
     'material_membership_wait_frames', 'material_grid_wait_frames',
     'shape_weight_wait_frames', 'uv_handoff_wait_frames', 'skin_tray_wait_frames', 'rig_fit_tray_wait_frames',
-    'node_edit_wait_frames', 'sculpt_mask_wait_frames', 'files_import_wait_frames'))
+    'node_edit_wait_frames', 'sculpt_mask_wait_frames', 'paint_layer_wait_frames', 'files_import_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '47', '50', '58'), True)
 physical_frames = frames + wait_frames
@@ -831,6 +848,8 @@ elif sculpt_tools:
         'The Sculpt card shortcut must open the armed brush and its Save control')
     assert state.get('sculpt_mask_holder_lost') and state.get('sculpt_mask_tools_restored'), (
         'Fill must return to the mounted mask brush after grip tracking is interrupted')
+elif paint_layer_handoff:
+    assert state['paint_layer_holder_lost'] and state['paint_layer_tools_remounted'] and state['paint_layer_next_ready']
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
@@ -842,6 +861,7 @@ samples = {
     'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 51, 54, 59, 79, 93, 106),
     'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
     'sculpt-tools': (6, 9, 11, 15, 19, 29, 36, 38, 45, 50, 55, 59, 62, 68),
+    'paint-layer-handoff': (6, 11, 15, 23, 30, 36, 39, 41, 44, 48, 53),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 53, 57, 61, 64, 71, 73, 76, 86, 89, 97, 101, 116, 122),
     'polygon-tools': (6, 9, 13, 18, 23, 25, 29, 31, 33, 37, 39, 43, 46, 51, 55, 59, 62, 65),
@@ -1270,6 +1290,13 @@ for eye in ('0', '1'):
         assert offsets[0] > 65 and offsets[1] < -65 and offsets[2] > 65, (eye, offsets)
         assert images['59'][eye]['hash'] != images['62'][eye]['hash'], 'History must show the bulk mask Undo'
         assert images['68'][eye]['hash'] == images['45'][eye]['hash'], 'Undo must restore the same mounted mask view'
+    elif paint_layer_handoff:
+        frames_to_compare = (6, 11, 23, 30, 36, 39, 44)
+        images = state['workspace_images']
+        assert images['17'][eye]['backing_pixels'] == 0, 'Grip loss must park Tools in both eyes'
+        assert images['11'][eye]['tray_center_offset'] > 65 and images['23'][eye]['tray_center_offset'] < -65
+        assert images['36'][eye]['hash'] != images['39'][eye]['hash'], 'History must show the layer undo'
+        assert images['30'][eye]['hash'] == images['48'][eye]['hash'], 'Redo and rearm must restore the same Tools view'
     elif skin_cleanup:
         frames_to_compare = (6, 13, 18, 24, 32, 59, 67)
         images = state['workspace_images']

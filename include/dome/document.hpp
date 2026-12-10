@@ -1106,7 +1106,7 @@ private:
   void finish_spatial_texture_sets_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
   void finish_spatial_expression_apply_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
   void finish_spatial_avatar_apply_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
-  void finish_spatial_sculpt_mask_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
+  void finish_spatial_tools_work_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
   void restore_spatial_tray_location_locked(spatial_workspace::View &);
   void restore_spatial_graph_location_locked(spatial_workspace::NodeGraph &, const spatial_workspace::TrayLocation &) const;
   void focus_spatial_graph_node_locked(spatial_workspace::NodeKey);
@@ -1137,6 +1137,7 @@ private:
   void select_active_layer_locked(uint64_t, bool from_spatial_tools = false);
   void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();
+  void retarget_spatial_paint_locked(std::optional<spatial_workspace::PaintBrushTarget> &) const;
   void retarget_spatial_brush_locked();
   VrControlState brush_control_locked(VrParameter) const;
   void set_brush_scalar_locked(VrParameter, float);
@@ -1235,7 +1236,7 @@ private:
     std::vector<uint8_t> locks;
     bool use_locks=false;
   };
-  void queue_texture_set_locked(TextureSetEdit,AssetSource = {},std::shared_ptr<AssetWork> = {});
+  void queue_texture_set_locked(TextureSetEdit, AssetSource = {}, std::shared_ptr<AssetWork> = {}, bool mount_in_tools = false);
   void queue_blur_color_locked(PaintBlurOptions,AssetSource = {});
   bool texture_face_pointer_locked(Vec3,Vec3,bool,double);
   void texture_set_command_locked(SpatialCommand, std::shared_ptr<AssetWork> = {});

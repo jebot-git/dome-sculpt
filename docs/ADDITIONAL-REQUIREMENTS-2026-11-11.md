@@ -131,6 +131,13 @@ target in Tools. Select a different named layer in Layers and return through
 the ordinary Tools tab. Check that the brush is disarmed. Use **Paint layer**
 from Layers to arm that target, then change channels, complete a stroke and
 use Save on the same tray.
+With a texture-set field active, choose **Add paint layer** from Tools.
+Close the tray or interrupt the holder's grip tracking while work is pending.
+Remount on the other hand and use **Cancel work** after queueing Save. The
+paint, named layer and open file should stay exact. Retry and let Add finish
+while the tray is closed, then verify the brush on the new layer. Repeat
+with **Next paint layer** and **Layer visible**. A hidden layer disarms the
+brush. Check each named edit in History, then use Save and reopen.
 Open **Image projection**, browse to a later page of a PNG library and hold
 a file row. Close and remount on the other hand. Check the same folder and
 page, then release over the PNG on a fresh press. Remount during a second

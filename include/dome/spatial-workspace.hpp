@@ -30,7 +30,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
                   CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial,
                   BakeSurface, ClearBake, BindSkin, TransferSkin, FitHumanoidRig, FitExistingRig, RestoreOriginalRig,
-                  CreateHumanoid, ImportMesh };
+                  CreateHumanoid, ImportMesh, AddPaintLayer, PaintLayerVisibility };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -315,14 +315,15 @@ struct SculptBrushTarget {
   std::optional<uint64_t> layer; // Empty while editing the object's mask.
   bool operator==(const SculptBrushTarget &) const = default;
 };
-struct SculptMaskWork {
+struct ToolsWork {
   std::array<uint64_t, 4> source;
   std::weak_ptr<const AssetWork> work;
 };
-struct SculptToolsLocation {
+struct ToolsLocation {
   uint64_t authority;
-  std::optional<SculptBrushTarget> target;
-  std::optional<SculptMaskWork> mask;
+  std::optional<SculptBrushTarget> sculpt;
+  std::optional<PaintBrushTarget> paint;
+  std::optional<ToolsWork> work;
 };
 struct ProjectionTray {
   bool available = false, browser = false;
@@ -807,8 +808,8 @@ struct View {
   std::optional<BrushSliderPress> brush_slider_press;
   bool sculpt_available = false, sculpt_save_available = false;
   std::optional<SculptBrushTarget> sculpt_target;
-  std::optional<SculptMaskWork> sculpt_mask_work;
-  bool sculpt_mask_busy = false;
+  std::optional<ToolsWork> tools_work;
+  bool tools_busy = false;
   bool tools_layers = false, tools_materials = false;
   struct SculptStroke {
     size_t pointer;
@@ -816,7 +817,6 @@ struct View {
   };
   std::optional<SculptStroke> sculpt_stroke;
   std::optional<PaintBrushTarget> paint_target;
-  std::weak_ptr<const AssetWork> paint_layer_work;
   std::optional<size_t> contact_paint_pointer;
   bool paint_available = false, paint_save_available = false, contact_paint_finishing = false;
   struct ShapeBrush {
@@ -863,7 +863,7 @@ struct TrayLocation {
   std::optional<ObjectNodeWork> object_work;
   std::optional<TextureSetLocation> texture_sets;
   std::optional<ProjectionLocation> projection;
-  std::optional<SculptToolsLocation> sculpt_tools;
+  std::optional<ToolsLocation> tools;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   std::optional<HistoryGraphReturn> history_return_graph;
@@ -978,7 +978,7 @@ inline const detail::SpatialText *workspace_keyboard(const View &view) {
   return nullptr;
 }
 inline bool tab_enabled(const View &view, Page page) {
-  if (view.contact_paint_pointer || view.sculpt_mask_busy) return false;
+  if (view.contact_paint_pointer || view.tools_busy) return false;
   if (view.cut_committing || view.functions_work) return false;
   if (view.page == Page::Projection && view.projection.paint) return false;
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
@@ -1015,9 +1015,9 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      tools_layers_hit = shape_brush_save_hit + 1,
                      layer_brush_hit = tools_layers_hit + 1,
                      sculpt_tray_save_hit = layer_brush_hit + 1,
-                     sculpt_mask_cancel_work_hit = sculpt_tray_save_hit + 1,
-                     sculpt_mask_save_work_hit = sculpt_mask_cancel_work_hit + 1,
-                     node_sculpt_hit = sculpt_mask_save_work_hit + 1,
+                     tools_cancel_work_hit = sculpt_tray_save_hit + 1,
+                     tools_save_work_hit = tools_cancel_work_hit + 1,
+                     node_sculpt_hit = tools_save_work_hit + 1,
                      node_paint_hit = node_sculpt_hit + 1,
                      tools_materials_hit = node_paint_hit + 1,
                      first_slot = tools_materials_hit + 1;
@@ -1403,6 +1403,8 @@ inline const char *edit_label(Edit edit) {
   case Edit::MaterialProperties: return "Edit material properties";
   case Edit::PaintResolution: return "Resize paint";
   case Edit::PaintLayerOpacity: return "Paint layer opacity";
+  case Edit::AddPaintLayer: return "Add paint layer";
+  case Edit::PaintLayerVisibility: return "Paint layer visibility";
   case Edit::PaintLayerOrder: return "Reorder paint layers";
   case Edit::MToonMaterial: return "Use MToon";
   case Edit::BakeSurface: return "Bake surface";
@@ -1466,9 +1468,9 @@ inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
   if (page == Page::Tools) {
-    if (view.sculpt_mask_busy) {
-      if (asset_tray_cancel_tile.contains(u, v)) return sculpt_mask_cancel_work_hit;
-      if (asset_tray_save_tile.contains(u, v)) return sculpt_mask_save_work_hit;
+    if (view.tools_busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return tools_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return tools_save_work_hit;
       return -1;
     }
     const auto &shape = view.shape_brush;

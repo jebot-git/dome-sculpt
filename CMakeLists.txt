@@ -2290,6 +2290,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome24assign_texture_set_facesERNS_5SceneEmjSt4spanIKmLm18446744073709551615EERKNS_16TextureSetLimitsE"
     "-Wl,--wrap=_ZN4dome18create_texture_setERNS_5SceneEmSt4spanIKmLm18446744073709551615EENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEjRKNS_16TextureSetLimitsE"
     "-Wl,--wrap=_ZN4dome20resample_texture_setERNS_5SceneEmjRKNS_27TextureSetResolutionOptionsERKNS_16TextureSetLimitsE"
+    "-Wl,--wrap=_ZN4dome16edit_texture_setERNS_5SceneEmjRKSt8functionIFbRNS_11PaintedMeshERNS_8MaterialEEERKNS_16TextureSetLimitsE"
     "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf"
     "-Wl,--wrap=_ZN4dome18adopt_polygon_editERNS_5SceneEmRKNS_11PolygonMeshESt10shared_ptrIKNS_17PolygonColorFieldEERKS0_bRKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE"
@@ -2309,7 +2310,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-tool-trays COMMAND dome-sculpt-object-selection-test --tools)
   add_test(NAME spatial-mask-tray COMMAND dome-sculpt-object-selection-test --mask-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-mask-tray)
-  set_tests_properties(spatial-tool-trays spatial-mask-tray PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-paint-layer-handoff COMMAND dome-sculpt-object-selection-test --paint-layer-handoff
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-paint-layer-handoff)
+  set_tests_properties(spatial-tool-trays spatial-mask-tray spatial-paint-layer-handoff PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-texture-set-tray COMMAND dome-sculpt-object-selection-test --texture-set-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-texture-set-tray)
   set_tests_properties(spatial-texture-set-tray PROPERTIES TIMEOUT 120)
@@ -2757,7 +2760,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools brush-sliders paint-tools polygon-tools retopo-tools uv-tools uv-handoff uv-remount texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes shape-weight joint-nodes joint-pose-apply material-nodes material-grid material-membership skin-tray skin-cleanup files-tray files-import-handoff creator-tray add-sculpt node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer selection-inspect readonly-nodes)
+  foreach(tray sculpt-tools brush-sliders paint-tools paint-layer-handoff polygon-tools retopo-tools uv-tools uv-handoff uv-remount texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes shape-weight joint-nodes joint-pose-apply material-nodes material-grid material-membership skin-tray skin-cleanup files-tray files-import-handoff creator-tray add-sculpt node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer selection-inspect readonly-nodes)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

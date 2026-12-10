@@ -89,7 +89,7 @@ void Document::queue_sculpt_mask_locked(std::optional<float> fill, AssetSource e
   auto work=std::make_shared<AssetWork>();
   using spatial_workspace::Edit;
   work->scene_edit = !fill ? Edit::InvertSculptMask : *fill == 0 ? Edit::ClearSculptMask : Edit::FillSculptMask;
-  if (mount_in_tools) state_.workspace->sculpt_mask_work = spatial_workspace::SculptMaskWork{
+  if (mount_in_tools) state_.workspace->tools_work = spatial_workspace::ToolsWork{
       spatial_workspace_source_locked(), work};
   queue_scene_operation_locked(spatial_workspace::edit_label(work->scene_edit),
       [object,fill,changed](Scene &scene,const auto &cancelled) {

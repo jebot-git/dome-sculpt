@@ -4424,7 +4424,8 @@ void Document::select_active_layer_locked(uint64_t layer, bool from_spatial_tool
       edit.action = TextureSetAction::SelectLayer;
       edit.set = field.id;
       edit.layer = layer;
-      queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object.id, state_.edit_authority});
+      queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object.id, state_.edit_authority},
+                               {}, from_spatial_tools);
       return;
     }
     auto next = object.painted->snapshot();
@@ -4865,7 +4866,7 @@ void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
       else if(command==SpatialCommand::DeleteLayer)edit.action=TextureSetAction::DeleteLayer;
       else if(command==SpatialCommand::LayerVisible)edit.action=TextureSetAction::ToggleLayer;
       else{edit.action=TextureSetAction::LayerOpacity;const auto&layers=field.painted->layers();const auto at=std::find_if(layers.begin(),layers.end(),[&](const auto&l){return l.id==edit.layer;});if(at==layers.end())throw std::logic_error("Texture-set layer is unavailable");edit.value=at->opacity>.26f?at->opacity-.25f:1.f;}
-      queue_texture_set_locked(std::move(edit));return;
+      queue_texture_set_locked(std::move(edit), {}, {}, from_spatial_tools);return;
     }
     Scene before = scene_;
     auto next = o.painted->snapshot();
@@ -4887,7 +4888,10 @@ void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
               : l.opacity);
     }
     o.painted = std::move(next);
-    scene_changed_locked(std::move(before), spatial_workspace::Edit::None, from_spatial_tools);
+    using spatial_workspace::Edit;
+    const auto edit = command == SpatialCommand::AddLayer ? Edit::AddPaintLayer :
+        command == SpatialCommand::LayerVisible ? Edit::PaintLayerVisibility : Edit::None;
+    scene_changed_locked(std::move(before), edit, from_spatial_tools);
     return;
   }
   switch (command) {
@@ -5177,8 +5181,6 @@ void Document::file_loop() {
             if (!shape_keys && selected_shape) shape_keys = HistoryShapeSelection{state_.morph_target, *selected_shape};
             const auto edited_joint = job->work ? job->work->edited_joint : std::nullopt;
             scene_=std::move(prepared);record_locked(std::move(history), shape_keys, edited_joint);bind_locked(keep_shapes);
-            if (const auto &view = state_.workspace; view && job->work && view->paint_layer_work.lock() == job->work)
-              retarget_spatial_brush_locked();
           }
           if (finishes_retopology)
             finish_topology_tray_locked({spatial_workspace::Draft::Retopology, job->retopo_session}, job->object, true);
@@ -5189,7 +5191,7 @@ void Document::file_loop() {
             finish_spatial_object_edit_locked(job->work, job->object, job->edit_authority);
             finish_spatial_expression_apply_locked(job->work, job->object, job->edit_authority);
             finish_spatial_avatar_apply_locked(job->work, job->object, job->edit_authority);
-            finish_spatial_sculpt_mask_locked(job->work, job->object, job->edit_authority);
+            finish_spatial_tools_work_locked(job->work, job->object, job->edit_authority);
             finish_spatial_node_actions_locked(job->work, transaction.before(), job->edit_authority);
             finish_spatial_import_locked(job->work, job->object);
             finish_spatial_sculpt_creation_locked(job->work, job->object);

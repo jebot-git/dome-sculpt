@@ -25,6 +25,20 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Texture-set layer edits in Tools keep the same **Cancel work** and
+**Save when ready** across Close, Escape and grip tracking loss. If Add or
+Next completes while closed, remounting keeps the brush on the accepted
+layer in the original field. Hiding that layer or changing fields while
+closed requires arming the brush again. History names each layer edit. The
+Arc A770 and UHD 770 stereo replays, plus the private native Wayland DomeD
+universal-menu workflow, saved byte-identical projects. All 58 focused
+native checks passed under scoped host sanitizers and in ten consecutive
+Release runs of each fixture. The 72 History checks also passed under
+scoped host sanitizers. The Arc A770 oneAPI Release passed all 169
+selected checks, including 65 hardware-rendered synthetic OpenXR replays,
+after updating and rerunning the History fixture for the new label.
+[Paint layer handoff evidence](validation/spatial-paint-layer-handoff-20261210.json)
+
 Sculpt Tools retains the current brush across Close, Escape or focused grip
 tracking loss when the object and layer still match. The other hand can recover
 the same Fill, Clear or Invert mask job and its **Cancel work** and

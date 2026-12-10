@@ -40,7 +40,8 @@ void Document::edit_texture_set(TextureSetEdit edit,AssetSource expected){
  std::lock_guard lock(model_mutex_);
  queue_texture_set_locked(std::move(edit),expected);
 }
-void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected,std::shared_ptr<AssetWork> work){
+void Document::queue_texture_set_locked(TextureSetEdit edit, AssetSource expected, std::shared_ptr<AssetWork> work,
+                                        bool mount_in_tools){
  if(edit.action<TextureSetAction::Create||edit.action>TextureSetAction::RenameLayer||edit.faces.size()>2'000'000||edit.name.size()>256||!std::isfinite(edit.value)||
     (edit.resolution&&(edit.resolution<64||edit.resolution>2048||(edit.resolution&(edit.resolution-1)))))throw std::invalid_argument("Invalid texture-set request");
  if(edit.action==TextureSetAction::Material)edit.material.validate();
@@ -92,6 +93,9 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
   case TextureSetAction::AssignFaces: return Edit::AssignMaterialFaces;
   case TextureSetAction::Material: return Edit::MaterialProperties;
   case TextureSetAction::Resolution: return Edit::PaintResolution;
+  case TextureSetAction::AddLayer: return Edit::AddPaintLayer;
+  case TextureSetAction::NextLayer: case TextureSetAction::SelectLayer: return Edit::SelectLayer;
+  case TextureSetAction::ToggleLayer: return Edit::PaintLayerVisibility;
   case TextureSetAction::LayerOpacity: return Edit::PaintLayerOpacity;
   case TextureSetAction::LayerOrder: return Edit::PaintLayerOrder;
   case TextureSetAction::MToon: return Edit::MToonMaterial;
@@ -104,7 +108,11 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
   if (edit.action != TextureSetAction::Create) work->edited_field = edit.set;
  }
  const auto source=AssetSource{state_.generation,state_.revision,object,state_.edit_authority};
- const char*label=delete_layer?"Delete paint layer":rename_layer?"Rename paint layer":rename_field?"Rename material field":edit.action==TextureSetAction::Create?"Create texture set":edit.action==TextureSetAction::AssignFaces?"Assign material faces":edit.action==TextureSetAction::Select?"Select texture set":edit.action==TextureSetAction::Material?"Edit texture-set material":edit.action==TextureSetAction::Resolution?"Resize paint":edit.action==TextureSetAction::MToon?"Use MToon 1.0":"Edit texture-set layer";
+ const bool paint_layer_job = history_edit == Edit::AddPaintLayer || history_edit == Edit::SelectLayer ||
+     history_edit == Edit::PaintLayerVisibility;
+ const char*label=paint_layer_job?spatial_workspace::edit_label(history_edit):delete_layer?"Delete paint layer":rename_layer?"Rename paint layer":rename_field?"Rename material field":edit.action==TextureSetAction::Create?"Create texture set":edit.action==TextureSetAction::AssignFaces?"Assign material faces":edit.action==TextureSetAction::Select?"Select texture set":edit.action==TextureSetAction::Material?"Edit texture-set material":edit.action==TextureSetAction::Resolution?"Resize paint":edit.action==TextureSetAction::MToon?"Use MToon 1.0":"Edit texture-set layer";
+ if (mount_in_tools && paint_layer_job)
+  state_.workspace->tools_work = spatial_workspace::ToolsWork{spatial_workspace_source_locked(), work};
  queue_scene_operation_locked(label,[object,edit=std::move(edit),changed,native_resize](Scene&scene,const auto&cancelled){
   auto limits=edit.action==TextureSetAction::Resolution?detail::native_texture_grid_limits():TextureSetLimits{};
   limits.cancelled=cancelled;

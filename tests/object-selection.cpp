@@ -31,7 +31,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AvatarView, AssignMaterialFaces, CreateTextureSet, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
+enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AvatarView, AssignMaterialFaces, CreateTextureSet, ResizeTextureSet, EditTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -407,6 +407,125 @@ Scene material_membership_result() {
  if (!select_texture_set(scene, object, 7) || !assign_texture_set_faces(scene, object, 7, faces))
    throw std::runtime_error("Expected the first face to join Field 7");
  return scene;
+}
+
+Scene paint_layer_handoff_source() {
+ auto scene = material_node_scene();
+ if (!select_texture_set(scene, scene.active().id, 7))
+   throw std::runtime_error("Expected a separate paint field for the handoff");
+ return scene;
+}
+
+void spatial_paint_layer_handoff(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "layers.dsculpt";
+ const auto original = paint_layer_handoff_source();
+ const auto object = original.active().id;
+ constexpr TextureSetId field = 7;
+ const auto source = original.encode();
+ const auto accent = active_texture_set(original.active()).painted->active_layer();
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A painted mesh with an independent texture field opens");
+ Controller input(doc);
+ size_t pointer = 1;
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](Tile tile) { input.aim_tray(pointer, tile); };
+ const auto click = [&](Tile tile) { aim(tile); input.click(pointer); };
+ const auto tool = [&](std::string_view label) {
+   const auto state = view();
+   for (size_t i = 0; i < state.tool_count; ++i) {
+     if (state.tool_controls[i].label != label) continue;
+     check(state.tool_controls[i].enabled, "The requested paint layer control is available");
+     click(tool_slot(i));
+     return;
+   }
+   throw std::runtime_error("Missing paint layer control " + std::string(label));
+ };
+ const auto pending = [&](size_t owner) {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->owner == owner && state->workspace->page == Page::Tools &&
+       state->workspace->tools_busy && state->workspace->paint_target == PaintBrushTarget{object, field, accent} &&
+       state->can_save_after_asset && state->can_cancel_asset;
+ };
+ input.mount(0);
+ click(tab(size_t(Page::Nodes))); click(node_paint_tile);
+ check(view().page == Page::Tools && view().paint_target == PaintBrushTarget{object, field, accent} &&
+       view().tool_context.find("Field 7 / Accent") != std::string::npos, "Nodes arms the actual material field and its painted layer");
+ const auto rejected_path = directory / "cancelled.dsculpt";
+ std::future<void> rejected_save;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::EditTextureSet);
+   tool("Add paint layer"); hold.wait_for_worker();
+   check(pending(0) && doc.copy_scene().encode() == source, "A confirmed Add shows progress and leaves accepted paint intact");
+   auto &lost = input.f.hands[0].tracked;
+   lost.valid = lost.aimValid = false; lost.trigger = 1; input.send();
+   check(!doc.frame().state->workspace, "Grip tracking loss parks the layer work");
+   input.mount(1); pointer = 0;
+   check(pending(1), "The remaining hand recovers Add with both progress controls");
+   aim(asset_tray_cancel_tile); lost.valid = lost.aimValid = true; input.send();
+   lost.trigger = 0; input.send();
+   check(pending(1) && !doc.asset_status().cancelling, "The returning hand must release a held trigger before cancelling");
+   click(asset_tray_save_tile);
+   rejected_save = doc.save_async(rejected_path);
+   click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "Cancel work targets the recovered layer job");
+ }
+ check(rejects([&] { rejected_save.get(); }) && !std::filesystem::exists(rejected_path) && doc.wait_asset() &&
+       Scene::load(project).encode() == source && doc.copy_scene().encode() == source &&
+       view().paint_target == PaintBrushTarget{object, field, accent}, "Cancelling Add also cancels its saves and restores the same paint brush");
+ input.send();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::EditTextureSet);
+   tool("Add paint layer"); hold.wait_for_worker();
+   doc.cancel_spatial_menu(); input.send();
+   input.mount(0); pointer = 1;
+   check(pending(0), "Escape also lets the other hand recover Add");
+   click(asset_tray_save_tile); click(close_tab);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && !doc.frame().state->workspace,
+       "Accepted Add publishes with Tools closed");
+ input.mount(1); pointer = 0;
+ const auto added = doc.copy_scene();
+ const auto added_paint = active_texture_set(added.active()).painted;
+ const auto new_layer = added_paint->active_layer();
+ check(view().page == Page::Tools && view().paint_target == PaintBrushTarget{object, field, new_layer} &&
+       new_layer != accent && added_paint->layers().size() == 3 && view().previous_edit == Edit::AddPaintLayer,
+       "Remounting after Add arms the accepted layer and History names the operation");
+ auto expected = original;
+ edit_texture_set(expected, object, field, [](PaintedMesh &paint, Material &) {
+   paint.add_layer("Paint 3");
+   return true;
+ });
+ const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+ while (doc.frame().state->dirty && std::chrono::steady_clock::now() < deadline)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(added.encode() == expected.encode() && Scene::load(project).encode() == expected.encode(),
+       "Ordered Save writes only the intended layer addition with all existing paint and fields intact");
+ tool("Next paint layer");
+ check(doc.wait_asset() && doc.wait_mesh() && !view().tools_busy && view().paint_target &&
+       view().paint_target->layer == added_paint->layers().front().id && view().previous_edit == Edit::SelectLayer,
+       "Next updates the armed layer of the same field on completion");
+ const auto before_hiding = doc.copy_scene().encode();
+ input.send();
+ tool("Layer visible");
+ check(doc.wait_asset() && doc.wait_mesh() && !view().paint_target && !view().paint_available &&
+       view().previous_edit == Edit::PaintLayerVisibility, "Hiding the active layer disarms the brush and records the visibility edit");
+ input.send();
+ check(doc.undo() && doc.copy_scene().encode() == before_hiding && view().paint_available && !view().paint_target,
+       "Undo makes the layer editable again and waits for explicit arming");
+ click(paint_with_tray_tile); click(close_tab);
+ TextureSetEdit select;
+ select.action = TextureSetAction::Select;
+ select.set = 0;
+ doc.edit_texture_set(select);
+ check(doc.wait_asset() && doc.wait_mesh(), "A material-field change can finish while Tools is closed");
+ input.mount(0);
+ check(view().page == Page::Tools && !view().paint_target && doc.frame().state->active_texture_set == 0,
+       "Reopening on a different material field disarms the original brush");
+ doc.finish_spatial();
 }
 
 void spatial_material_membership(const std::filesystem::path &directory) {
@@ -2181,7 +2300,7 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  const auto still_working = [&](size_t controller) {
    const auto state = doc.frame().state;
    return state->workspace && state->workspace->owner == controller && state->workspace->page == Page::Tools &&
-       state->workspace->sculpt_mask_busy && state->workspace->sculpt_target == SculptBrushTarget{first, std::nullopt} &&
+       state->workspace->tools_busy && state->workspace->sculpt_target == SculptBrushTarget{first, std::nullopt} &&
        state->can_save_after_asset && state->can_cancel_asset;
  };
  {
@@ -2200,7 +2319,7 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
    click(asset_tray_save_tile);
    click(asset_tray_cancel_tile);
  }
- check(doc.wait_asset() && !view().sculpt_mask_busy && view().sculpt_target == SculptBrushTarget{first, std::nullopt} &&
+ check(doc.wait_asset() && !view().tools_busy && view().sculpt_target == SculptBrushTarget{first, std::nullopt} &&
        doc.copy_scene().encode() == masked, "Cancel returns to the same brush with the exact source mask");
  input.send();
  {
@@ -5754,7 +5873,7 @@ void history_tray(const std::filesystem::path &directory) {
  auto view = doc.frame().state->workspace;
  check(view->history.page == 0 && view->history.cards[card_index(-7)].saved &&
        view->history.cards[card_index(-6)].edit == Edit::Paint &&
-       view->history.cards[card_index(-5)].edit == Edit::Scene,
+       view->history.cards[card_index(-5)].edit == Edit::AddPaintLayer,
        "Paging exposes the saved state and real types of older edits without changing the scene");
  check(view->history.cards[card_index(-7)].target.object == "Clay" &&
        view->history.cards[card_index(-6)].target.object == "Paint study" &&
@@ -7461,6 +7580,16 @@ void wrap_avatar_view(Scene &scene, uint64_t object, const nlohmann::json &setti
  pause_authoring_worker(AuthoringWork::AvatarView);
  real_avatar_view(scene, object, settings, cancelled);
 }
+using PaintFieldEdit = std::function<bool(PaintedMesh &, Material &)>;
+bool real_edit_texture_set(Scene &, uint64_t, TextureSetId, const PaintFieldEdit &, const TextureSetLimits &)
+    asm("__real__ZN4dome16edit_texture_setERNS_5SceneEmjRKSt8functionIFbRNS_11PaintedMeshERNS_8MaterialEEERKNS_16TextureSetLimitsE");
+bool wrap_edit_texture_set(Scene &, uint64_t, TextureSetId, const PaintFieldEdit &, const TextureSetLimits &)
+    asm("__wrap__ZN4dome16edit_texture_setERNS_5SceneEmjRKSt8functionIFbRNS_11PaintedMeshERNS_8MaterialEEERKNS_16TextureSetLimitsE");
+bool wrap_edit_texture_set(Scene &scene, uint64_t object, TextureSetId field, const PaintFieldEdit &edit,
+                           const TextureSetLimits &limits) {
+ pause_authoring_worker(AuthoringWork::EditTextureSet);
+ return real_edit_texture_set(scene, object, field, edit, limits);
+}
 bool real_assign_material_faces(Scene &, uint64_t, TextureSetId, std::span<const uint64_t>, const TextureSetLimits &)
     asm("__real__ZN4dome24assign_texture_set_facesERNS_5SceneEmjSt4spanIKmLm18446744073709551615EERKNS_16TextureSetLimitsE");
 bool wrap_assign_material_faces(Scene &, uint64_t, TextureSetId, std::span<const uint64_t>, const TextureSetLimits &)
@@ -7591,6 +7720,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--node-uv-return"){uv_tray_return(argv[2],true);return 0;}
  if(argc==2&&std::string_view(argv[1])=="--tools"){tool_trays();return 0;}
  if(argc==3&&std::string_view(argv[1])=="--mask-tray"){spatial_mask_tray(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--paint-layer-handoff"){spatial_paint_layer_handoff(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--sculpt-tools-fixture"){tool_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--paint-tools-fixture"){tool_scene(true).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--nodes"){nodes(argv[2]);return 0;}
@@ -7637,6 +7767,18 @@ int main(int argc,char **argv)try{
  }
  if(argc==3&&std::string_view(argv[1])=="--material-nodes"){spatial_material_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--material-nodes-fixture"){material_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--paint-layer-handoff-fixture"){paint_layer_handoff_source().save(argv[2]);return 0;}
+ if(argc==4&&std::string_view(argv[1])=="--paint-layer-handoff-oracle") {
+   auto scene = Scene::load(argv[2]);
+   const auto object = scene.active().id;
+   edit_texture_set(scene, object, 7, [](PaintedMesh &paint, Material &) {
+     paint.add_layer("Paint 3");
+     paint.select_layer(paint.layers().front().id);
+     return true;
+   });
+   scene.save(argv[3]);
+   return 0;
+ }
  if (argc == 3 && std::string_view(argv[1]) == "--material-grid-fixture") {
    material_node_scene(true).save(argv[2]);
    return 0;
