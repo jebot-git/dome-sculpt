@@ -719,6 +719,7 @@ void Document::update_spatial_selection_locked() {
   std::copy_n(rows.begin() + first, tray.count, tray.rows.begin());
   const NodeKey active{scene_.active().id, false};
   tray.can_show_active = (tray.revealed_node && tray.revealed_node->key != active) ||
+      (tray.node_target && tray.node_target->source == source && tray.node_target->key != active) ||
       std::ranges::none_of(std::span(tray.rows).first(tray.count), [&](const auto &row) {
         return NodeKey{row.id, row.group} == active;
       });
@@ -2251,11 +2252,12 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .object_work = std::nullopt, .texture_sets = std::nullopt, .projection = std::nullopt, .tools = std::nullopt,
     .contact_paint_epoch = std::nullopt,
     .graph_page = graph.link ? graph.link->page : graph.page,
-    .selection_page = view.selection_tray.page,
+    .selection = {view.selection_tray.page, view.selection_tray.multi,
+                  view.selection_tray.node_target, view.selection_tray.revealed_node},
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .history_return_graph = page == Page::History ? history.return_graph : std::nullopt,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
-    .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
+    .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
     .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt, .bake = std::nullopt,
     .skin = std::nullopt, .fit = std::nullopt, .procedural = std::nullopt, .creator = std::nullopt,
@@ -2470,8 +2472,11 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   if (view.page == Page::TextureSets &&
       (location->active_object != scene_.active().id || location->content != content_)) view.page = Page::Tools;
   view.topology_return_to_nodes = location->topology_return_to_nodes;
-  view.selection_tray.page = location->selection_page;
-  view.selection_tray.multi = location->selection_multi;
+  auto &selection = view.selection_tray;
+  selection.page = location->selection.page;
+  selection.multi = location->selection.multi;
+  selection.node_target = std::move(location->selection.node_target);
+  selection.revealed_node = std::move(location->selection.revealed_node);
   if (const auto &tools = location->tools; tools && location->active_object == scene_.active().id &&
       location->content == content_ && tools->authority == state_.edit_authority) {
     view.sculpt_target = tools->sculpt;
@@ -4263,13 +4268,17 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       reveal_spatial_active_node_locked();
     if (view->page == Page::Selection && Page(action) == Page::Nodes) {
       const auto target = std::exchange(view->selection_tray.node_target, std::nullopt);
-      if (target && target->source == spatial_workspace_source_locked()) focus_spatial_graph_node_locked(target->key);
-      else if (target && !state_.selected_objects.empty()) focus_spatial_graph_node_locked({scene_.active().id, false});
+      if (target) {
+        const auto key = target->source == spatial_workspace_source_locked() ? target->key : NodeKey{scene_.active().id, false};
+        focus_spatial_graph_node_locked(key);
+      }
     }
     if (Page(action) == Page::Selection) {
       auto &tray = view->selection_tray;
       if (view->page == Page::Selection && tray.can_show_active) {
-        reveal_spatial_selection_node_locked({scene_.active().id, false});
+        const NodeKey active{scene_.active().id, false};
+        reveal_spatial_selection_node_locked(active);
+        tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(), active};
       } else if (view->page != Page::Selection) {
         tray.revealed_node.reset();
         if (view->page == Page::History)

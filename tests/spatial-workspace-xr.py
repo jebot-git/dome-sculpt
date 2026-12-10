@@ -71,7 +71,7 @@ topology_tools = polygon_tools or retopo_tools
 frames = 114 if node_navigation or history_selection or files_tray else 104 if recovery_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray or node_names else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or paint_layer_handoff or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
-    or node_ungroup or node_batch_actions or project_save_as or readonly_nodes
+    or node_ungroup or node_batch_actions or project_save_as or readonly_nodes or selection_inspect
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -356,6 +356,17 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
                 key: value for key, value in expected.items() if key != 'translation'}
             x, y, z = original_obj['translation']
             assert all(abs(a - b) < 1e-5 for a, b in zip(copy['translation'], (x + .6, y, z), strict=True))
+    elif selection_inspect:
+        assert destination.read_bytes() == original, 'Inspect and reveal must preserve the authored project exactly'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == original, 'XR cold Open preserves the inspected project'
     elif selection_drawer:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -972,7 +983,7 @@ samples = {
     'node-names': (6, 13, 18, 22, 30, 39, 44, 51, 55, 71, 79, 86),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66, 69, 75),
     'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
-    'selection-inspect': (6, 13, 18, 23, 29, 33, 39, 46),
+    'selection-inspect': (6, 13, 18, 23, 29, 33, 43, 48, 53, 58),
     'readonly-nodes': (6, 13, 18, 22, 29, 34, 38, 47, 52, 64, 69),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
@@ -1305,11 +1316,16 @@ for eye in ('0', '1'):
         assert images['52'][eye]['backing_pixels'] == images['57'][eye]['backing_pixels'], 'Off-target release must leave the review mounted'
         assert images['64'][eye]['hash'] != images['52'][eye]['hash'], 'Save completion must leave the review'
     elif selection_inspect:
-        frames_to_compare = [frame for frame in samples if frame != 23]
+        frames_to_compare = (6, 13, 18, 29, 33, 53, 58)
+        images = state['workspace_images']
         assert sum(min(rgb) > 180 for rgb in panel_pixels(18, eye, .835, .614, .945, .65)) > 20, 'Inspect is visible beside Reserve'
         assert panel_accent(29, eye, .385, .545, .405, .563) > 30, 'Inspect focuses the hidden Reserve card'
         assert panel_accent(33, eye, .036, .613, .045, .644) > 20, 'Returning to Selection reveals Reserve'
-        assert panel_accent(39, eye, .041, .379, .063, .399) > 30, 'Inspect focuses the Left branch group card'
+        assert state['selection_tray_holder_lost'] and images['37'][eye]['backing_pixels'] == 0
+        assert images['33'][eye]['tray_center_offset'] > 65 and images['43'][eye]['tray_center_offset'] < -65
+        assert images['48'][eye]['tray_center_offset'] > 65
+        assert panel_accent(48, eye, .036, .613, .045, .644) > 20, 'Remount retains the revealed Reserve row'
+        assert panel_accent(53, eye, .041, .379, .063, .399) > 30, 'A fresh Inspect focuses the Left branch group card'
     elif readonly_nodes:
         frames_to_compare = (6, 13, 18, 22, 29, 34, 47, 52)
         images = state['workspace_images']

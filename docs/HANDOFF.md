@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Selection** keeps its browse page, revealed row and destination for
+**Nodes** across Close and controller handoffs. A held Inspect or
+selection press requires a fresh gesture. **Show active** sets Nodes to
+open on the active mesh and keeps the selected members. A newer native
+selection supersedes the destination. All 60 Selection checks and 46
+Nodes selection checks passed ten consecutive Release runs and under
+scoped host sanitizers alongside 68 tray-location and History checks.
+The Arc A770 oneAPI Release passed all 181 selected tests, including
+65 hardware-rendered synthetic OpenXR cases. Both Intel GPUs showed
+the retained hidden-row marker in stereo and cold reopened the
+unchanged project. Physical headset acceptance remains pending.
+[Selection handoff evidence](validation/spatial-selection-handoff-20261210.json)
+
 Mounted **Rename** retains its target, draft, caret and partial Unicode
 entry across Close and controller tracking loss. **Use** commits only
 on release over the key. **Back** and Escape discard the draft, and

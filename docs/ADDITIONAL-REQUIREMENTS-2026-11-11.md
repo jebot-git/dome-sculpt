@@ -353,6 +353,12 @@ caret. Press **Use** and release away from it, then confirm with a new
 press and release. Repeat with a partial Unicode sequence in a layer
 name and an inactive object under **Manage node**. Test **Back** and
 Escape, then undo and redo an accepted rename and reopen the saved project.
+From Nodes, focus a hidden or locked part and open **Selection** to
+reveal it. Hold **Inspect** on a different row and interrupt the holder's
+tracking. Remount and verify the original page and marker. Choose a
+group, close and remount Selection, then open Nodes on that group.
+Use **Show active** and check that Nodes opens the editing mesh while
+keeping the same selected members.
 
 This changes the order of the XR milestones. The underlying material,
 painting, geometry, history and other functionality from the original goal

@@ -785,6 +785,12 @@ struct SelectionTray {
   bool multi = false, can_select_visible = false, can_clear = false, can_toggle_isolation = false, can_show_active = false;
 };
 
+struct SelectionLocation {
+  size_t page;
+  bool multi;
+  std::optional<SelectionTray::NodeTarget> node_target, revealed_node;
+};
+
 struct BrushSlider {
   VrControlState control;
   bool enabled = false;
@@ -895,11 +901,13 @@ struct TrayLocation {
   std::optional<ProjectionLocation> projection;
   std::optional<ToolsLocation> tools;
   std::optional<uint64_t> contact_paint_epoch;
-  size_t graph_page, selection_page, history_page, branch_page;
+  size_t graph_page;
+  SelectionLocation selection;
+  size_t history_page, branch_page;
   uint64_t branch;
   std::optional<HistoryGraphReturn> history_return_graph;
   TransformMode transform_mode;
-  bool graph_selecting, selection_multi, show_branches, topology_return_to_nodes;
+  bool graph_selecting, show_branches, topology_return_to_nodes;
   bool history_follow_draft;
   std::optional<RemeshTray> remesh;
   std::optional<BakeLocation> bake;

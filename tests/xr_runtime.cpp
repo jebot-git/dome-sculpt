@@ -371,6 +371,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (mounted_projection_fixture() && step == 62) ||
       (node_values_fixture() && step == 53) ||
       (node_names_fixture() && step == 37) ||
+      (selection_inspect_fixture() && step == 40) ||
       (project_tray_fixture() && step == 225) ||
       (recovery_tray_fixture() && step == 48) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 48) ||
@@ -382,6 +383,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (mounted_projection_fixture() && step == 65) ||
       (node_values_fixture() && step == 57) ||
       (node_names_fixture() && step == 42) ||
+      (selection_inspect_fixture() && step == 46) ||
       (project_tray_fixture() && step == 231) ||
       (recovery_tray_fixture() && step == 52) ||
       (files_tray_fixture() && step == 62) ||
@@ -414,6 +416,7 @@ bool workspace_right_pointer() {
       (mounted_projection_fixture() && frame >= 62 && frame < 65) ||
       (node_values_fixture() && frame >= 53 && frame < 57) ||
       (node_names_fixture() && frame >= 37 && frame < 42) ||
+      (selection_inspect_fixture() && frame >= 40 && frame < 46) ||
       (project_tray_fixture() && frame >= 225 && frame < 231) ||
       (recovery_tray_fixture() && frame >= 48 && frame < 52) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && frame >= 48 && frame < 60) ||
@@ -699,9 +702,10 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 16: case 17: return {{.50f, .56f}}; // Select Panel A
     case 20: case 24: case 25: return {{.89f, .63f}}; // Inspect the hidden Reserve
     case 21: return {{.50f, .63f}}; // Release away on its selection area
-    case 36: case 37: return {{.89f, .489f}}; // Inspect Left branch
-    case 44: return {{.308f, .22f}}; // Functions
-    case 48: return {{.26f, .55f}}; // Save without scene edits
+    case 35: case 36: return {{.89f, .489f}}; // Hold Inspect on Left branch while the holder disappears
+    case 50: case 51: return {{.89f, .489f}}; // From the retained Selection tray, inspect Left branch
+    case 57: return {{.308f, .22f}}; // Functions
+    case 60: return {{.26f, .55f}}; // Save without scene edits
     default: return {};
     }
   }
@@ -2093,7 +2097,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 66 || frame == 69
       : selection_inspect_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 29 || frame == 33 ||
-        frame == 39 || frame == 46
+        frame == 37 || frame == 43 || frame == 48 || frame == 53 || frame == 58
       : readonly_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 29 || frame == 34 ||
         frame == 38 || frame == 47 || frame == 52 || frame == 57 || frame == 64 || frame == 69
@@ -2256,6 +2260,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (mounted_projection_fixture() && (frame == 51 || frame == 64 || frame == 66)) ||
         (node_values_fixture() && (frame == 48 || frame == 55 || frame == 58)) ||
         (node_names_fixture() && (frame == 30 || frame == 39 || frame == 44)) ||
+        (selection_inspect_fixture() && (frame == 33 || frame == 43 || frame == 48)) ||
         (project_tray_fixture() && (frame == 218 || frame == 227 || frame == 232)) ||
         (recovery_tray_fixture() && (frame == 36 || frame == 50 || frame == 54)) ||
         (files_tray_fixture() && (frame == 50 || frame == 58 || frame == 64)) ||
@@ -2463,7 +2468,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (history_selection_fixture() && (frame == 48 || frame == 65 || frame == 67 || frame == 80 ||
                                          frame == 96 || frame == 101 || frame == 106)) ||
         (selection_drawer_fixture() && (frame == 13 || frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
-        (selection_inspect_fixture() && (frame == 18 || frame == 29 || frame == 33 || frame == 39)) ||
+        (selection_inspect_fixture() && (frame == 18 || frame == 29 || frame == 33 || frame == 48 || frame == 53)) ||
         (readonly_nodes_fixture() && (frame == 29 || frame == 38 || frame == 47 || frame == 52 || frame == 64)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 29 || frame == 32 || frame == 38 ||
@@ -3423,7 +3428,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69 || frame == 89)) ||
         (selection_drawer_fixture() && (frame == 17 || frame == 27 || frame == 31 || frame == 49)) ||
-        (selection_inspect_fixture() && (frame == 17 || frame == 21 || frame == 25 || frame == 37)) ||
+        (selection_inspect_fixture() && (frame == 17 || frame == 21 || frame == 25 || frame == 51)) ||
         (readonly_nodes_fixture() && (frame == 17 || frame == 25 || frame == 49 || frame == 68)) ||
         (node_ungroup_fixture() && (frame == 28 || frame == 33)) ||
         (node_actions_fixture() && (frame == 33 || frame == 55 || frame == 59 || frame == 72 || frame == 79)) ||
@@ -3885,6 +3890,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["name_tray_holder_lost"] = true;
     }
+    if (selection_inspect_fixture() && s->action && right(s->hand) && frame >= 36 && frame <= 38) {
+      p->locationFlags = 0;
+      report["selection_tray_holder_lost"] = true;
+    }
     if (avatar_tray_fixture() && s->action && right(s->hand) && frame >= 34 && frame <= 36) {
       p->locationFlags = 0;
       report["avatar_apply_holder_lost"] = true;
@@ -3932,7 +3941,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
             material_grid_fixture() || material_membership_fixture() || projection_tray_fixture() ||
             expression_tray_fixture() || avatar_tray_fixture() || sculpt_tools_fixture() || paint_layer_handoff_fixture() ||
             joint_nodes_fixture() || shape_nodes_fixture() || mounted_projection_fixture() ||
-            project_tray_fixture() || recovery_tray_fixture() || node_names_fixture()) &&
+            project_tray_fixture() || recovery_tray_fixture() || node_names_fixture() || selection_inspect_fixture()) &&
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};

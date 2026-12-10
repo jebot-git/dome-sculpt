@@ -40,6 +40,13 @@ over the key. **Back** and Escape discard the draft. A change to the
 source object or field invalidates its name draft.
 [Name handoff evidence](validation/spatial-name-handoff-20261210.json)
 
+**Selection** keeps its current hierarchy page, revealed row and
+destination for **Nodes** across controller handoffs. A remount clears
+any held Inspect or selection press. **Show active** sets Nodes to
+open the current editing mesh and preserves the selected members.
+A newer selection takes precedence over a parked destination.
+[Selection handoff evidence](validation/spatial-selection-handoff-20261210.json)
+
 **Set values** retains the transform mode, typed values and selected axis
 when the Nodes tray closes or loses its holder's grip tracking. A held
 Apply preview rolls back before the draft can remount. A fresh confirmation

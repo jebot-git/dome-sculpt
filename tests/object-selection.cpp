@@ -6444,17 +6444,49 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
        view().selection_tray.revealed_node->key == NodeKey{reference, false} &&
        view().selection_tray.rows[row({reference, false})].locked && selected() == std::vector<uint64_t>{first},
        "Selection jumps to the focused locked node's page without giving it edit authority");
+ aim(inspect({reference, false})); pointer.trigger = 1; input.send();
+ driver.tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace && selected() == std::vector<uint64_t>{first},
+       "Tracking loss before Inspect releases closes the tray without changing the selection");
+ pointer.trigger = 0; input.send();
+ input.mount(1);
+ check(view().owner == 1 && view().page == Page::Selection && view().selection_tray.page == 1 &&
+       view().selection_tray.multi && view().selection_tray.revealed_node &&
+       view().selection_tray.revealed_node->key == NodeKey{reference, false} &&
+       !view().selection_tray.press && selected() == std::vector<uint64_t>{first} &&
+       doc.copy_scene().encode() == before_reveal,
+       "The other controller sees the same locked row and multiselect mode with no stale Inspect press");
+ driver.tracked.valid = true;
+ input.mount(0);
  click(selection_page_tile(false));
  click(selection_disclosure_tile(row({left, true})));
  click(item({left, true}));
  check(selected() == std::vector<uint64_t>{first, reserve} && doc.frame().state->active_object == first &&
        view().selection_tray.rows[row({left, true})].selected,
        "Multi-select fills a partial collapsed group and keeps its hidden descendant selected");
+ click(close_tab);
+ check(!doc.frame().state->workspace, "Close parks the accepted selection before opening Nodes");
+ input.mount(1);
+ check(view().page == Page::Selection && view().owner == 1 && view().selection_tray.node_target &&
+       view().selection_tray.node_target->key == NodeKey{left, true} &&
+       selected() == std::vector<uint64_t>{first, reserve},
+       "Remount preserves the accepted group as the destination for Nodes");
+ input.mount(0);
  click(tab(size_t(Page::Nodes)));
  check(view().graph.selected == NodeKey{left, true} && view().graph.page == 0 && !view().graph.selecting &&
        selected() == std::vector<uint64_t>{first, reserve},
        "Nodes opens the collapsed group card without replacing its selection with an individual mesh");
  click(tab(size_t(Page::Selection)));
+ check(view().selection_tray.can_show_active, "A revealed group offers Show active for its editing mesh");
+ click(tab(size_t(Page::Selection)));
+ check(view().selection_tray.revealed_node && view().selection_tray.revealed_node->key == NodeKey{first, false} &&
+       view().selection_tray.node_target && view().selection_tray.node_target->key == NodeKey{first, false},
+       "Show active reveals the editing mesh and uses it as the destination for Nodes");
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{first, false} && selected() == std::vector<uint64_t>{first, reserve},
+       "Nodes follows Show active and keeps the selected group members");
+ click(tab(size_t(Page::Selection)));
+ click(selection_disclosure_tile(row({left, true})));
  click(selection_page_tile(true));
  const auto lock_row = view().selection_tray.rows[row({reference, false})];
  check(view().selection_tray.page == 1 && lock_row.locked, "Paging reaches the other branch and reports the locked mesh");
@@ -6539,10 +6571,13 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  click(selection_control(SelectMulti));
  click(item({second, false}));
  click(selection_control(SelectMulti));
+ click(close_tab);
  doc.select_objects(std::array{first, reserve, second}, ObjectSelection::Replace);
+ input.mount(1);
+ input.mount(0);
  click(tab(size_t(Page::Nodes)));
  check(view().graph.selected == NodeKey{second, false} && selected() == std::vector<uint64_t>{first, reserve, second},
-       "A newer selection uses its active mesh instead of the stale row");
+       "A selection changed while closed uses the newer active mesh when Nodes opens");
  click(tab(size_t(Page::Selection)));
  aim(item({reference, false})); input.send();
  pointer.trigger = 1; input.send();
@@ -6602,6 +6637,11 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  check(selected() == std::vector<uint64_t>{second} && view().page == Page::Selection &&
        info(doc, first).ghost && info(doc, second).active && doc.frame().surface == geometry,
        "A fresh release selects the mesh and changes only the selection presentation");
+ click(close_tab);
+ input.mount(0);
+ check(view().page == Page::Selection && doc.frame().state->selection_mode &&
+       view().selection_tray.node_target && view().selection_tray.node_target->key == NodeKey{second, false},
+       "Remount preserves Direct Select and its accepted scene pick");
  click(tab(size_t(Page::Nodes)));
  check(view().graph.selected == NodeKey{second, false} && view().graph.page == 1,
        "Nodes opens the mesh picked directly by the controller, including across pages");

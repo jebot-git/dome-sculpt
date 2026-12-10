@@ -1,0 +1,126 @@
+{
+  "date": "2026-12-10",
+  "baseline": "efa1af91d192f3c28df25ca5b498978390f5b6ed",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "d2da6c0b7ab3264404101ff1bf77e6c38c0f678954c9681b325a7215edc22f5d",
+  "synthetic_runtime_sha256": "124c2ff3ff27082e96219b1eb9ad15524c69252ff4228f20918ef97e42757d4a",
+  "native_helper_sha256": "32407e43f254831e876c6c3f25e509dd3ddecbc3968e887b459ecec0840dcf5a",
+  "arc_a770_gpu_release": {
+    "passed": 181,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-selection-inspect-openxr",
+      "spatial-selection-drawer-openxr",
+      "spatial-selection-drawer",
+      "spatial-node-selection",
+      "spatial-node-selection-openxr",
+      "spatial-readonly-nodes-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-tray-location"
+    ]
+  },
+  "native_arc_a770": {
+    "passes_by_fixture": {
+      "selection-drawer": 60,
+      "node-selection": 46
+    },
+    "consecutive_passing_repetitions_per_fixture": 10,
+    "scope": "Remount the exact locked row and multiselect page, clear the held Inspect, and open the accepted group in Nodes after closing Selection. Show active sets the editing mesh as the Nodes destination while retaining group membership. A newer native selection supersedes the pending destination. The same Direct Select scene pick survives remount."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "selection-drawer": 60,
+      "node-selection": 46,
+      "tray-location": 26,
+      "history-selection": 42
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document-workspace.cpp"
+    ],
+    "executable_sha256": "c8f8bb0f744fe79b67356cecb3639da732a7923ea57d383e02d8143febd1538a",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_selection_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 61,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            179.105702364395,
+            -145.28433784337844,
+            179.1889212960853
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "revealed_hidden_row_marker_pixels_before_and_after": [
+            42,
+            42
+          ]
+        },
+        "1": {
+          "tray_center_offsets": [
+            110.69436850738109,
+            -212.7428714813632,
+            110.72775095645837
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "revealed_hidden_row_marker_pixels_before_and_after": [
+            42,
+            42
+          ]
+        }
+      },
+      "interrupted_sha256": "d7036572294a07a6e1159fa16648bb87ff5fb9bbb6cc47332b26099a5554d918",
+      "saved_sha256": "d7036572294a07a6e1159fa16648bb87ff5fb9bbb6cc47332b26099a5554d918",
+      "reopened_sha256": "d7036572294a07a6e1159fa16648bb87ff5fb9bbb6cc47332b26099a5554d918"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 61,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            179.105702364395,
+            -145.28433784337844,
+            179.1889212960853
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "revealed_hidden_row_marker_pixels_before_and_after": [
+            42,
+            42
+          ]
+        },
+        "1": {
+          "tray_center_offsets": [
+            110.69436850738109,
+            -212.7428714813632,
+            110.72775095645837
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "revealed_hidden_row_marker_pixels_before_and_after": [
+            42,
+            42
+          ]
+        }
+      },
+      "interrupted_sha256": "d7036572294a07a6e1159fa16648bb87ff5fb9bbb6cc47332b26099a5554d918",
+      "saved_sha256": "d7036572294a07a6e1159fa16648bb87ff5fb9bbb6cc47332b26099a5554d918",
+      "reopened_sha256": "d7036572294a07a6e1159fa16648bb87ff5fb9bbb6cc47332b26099a5554d918"
+    },
+    "scope": "Inspect hidden Reserve in Nodes and reveal it in Selection. Lose the holder with Inspect held over the Left branch. Remount on the other hand, then transfer back and observe the same Reserve marker in both eyes. A fresh Inspect opens the Left group without altering selection or authored data. Mounted Save and XR cold Open match the original archive byte for byte."
+  },
+  "physical_headset": "Pending"
+}
