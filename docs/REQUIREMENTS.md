@@ -8,6 +8,12 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and Plane cut from Nodes
+use same-button release confirmation with the captured node and source.
+The held button outlines on the tray. Off-target release and tracking loss
+preserve the open graph and accepted scene when the owning controller remains
+tracked.
+[Editor shortcut evidence](validation/spatial-node-editor-release-20261210.json)
 With **Select objects** active in Nodes, ray and touch picks toggle the shared
 selection when the trigger releases over the same mesh. The active card is
 revealed across pages. Tracking loss and releases over the panel preserve

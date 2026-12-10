@@ -797,6 +797,9 @@ for eye in ('0', '1'):
     if polygon_tools:
         frames_to_compare = (6, 13, 18, 23, 29, 37, 39, 46, 55, 59, 65)
         images = state['workspace_images']
+        before_press, held = (sum(min(rgb) > 160 for rgb in panel_pixels(f, eye, .543, .122, .628, .129))
+                              for f in (13, 16))
+        assert held > before_press + 25, (eye, before_press, held)
         assert images['13'][eye]['node_cards_backing_pixels'] == images['51'][eye]['node_cards_backing_pixels']
         assert images['55'][eye]['backing_pixels'] == images['62'][eye]['backing_pixels'] != images['59'][eye]['backing_pixels']
     elif node_selection:
@@ -1117,7 +1120,7 @@ for eye in ('0', '1'):
     elif paint_tools:
         frames_to_compare = (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 64, 71, 76)
         images = state['workspace_images']
-        assert not images['9'][eye]['paint_with_tray_accent'] and images['13'][eye]['paint_with_tray_accent'], (
+        assert not images['9'][eye]['paint_with_tray_accent'] and images['17'][eye]['paint_with_tray_accent'], (
             'Paint on the scene node must open Tools with the texture brush armed')
         assert images['71'][eye]['material_card_accent'] and images['73'][eye]['paint_with_tray_accent'], (
             'Materials must show the active field and Paint field must return to the armed brush')

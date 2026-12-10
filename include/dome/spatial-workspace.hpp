@@ -121,6 +121,13 @@ struct NodeGraph {
   std::optional<NodeKey> selected;
   std::optional<NodeGesture> move;
   std::optional<NodeCardPress> card_press;
+  struct EditorPress {
+    std::array<uint64_t, 4> source;
+    NodeKey key;
+    size_t pointer;
+    int hit;
+  };
+  std::optional<EditorPress> editor_press;
   std::optional<NodeTransformDrag> drag;
   std::optional<NodeTransformValues> values;
   std::optional<NodeLink> link;
@@ -805,7 +812,7 @@ inline bool node_document_page(Page page) { return page == Page::Nodes || object
 inline bool node_scene_selection(const View &view) {
   const auto &graph = view.graph;
   return view.page == Page::Nodes && view.draft.kind == Draft::None && graph.selecting &&
-      !graph.link && !graph.drag && !graph.move && !graph.values && !graph.card_press;
+      !graph.link && !graph.drag && !graph.move && !graph.values && !graph.card_press && !graph.editor_press;
 }
 inline bool workspace_document_controls(const View &view) {
   return node_document_page(view.page) || (view.page == Page::Projection && view.projection.paint) ||
@@ -1162,6 +1169,19 @@ inline constexpr Tile graph_control(const NodeGraph &graph, int action) {
   if (action == SelectObjects && graph.can_remesh) return {.03f, .123f, .165f, .044f};
   if (action == AddSculpt && graph.can_edit_polygons) return {.35f, .123f, .162f, .044f};
   return graph_control(action);
+}
+
+inline constexpr std::optional<Tile> node_editor_tile(int hit) {
+  switch (hit) {
+  case node_sculpt_hit: return node_sculpt_tile;
+  case node_paint_hit: return node_paint_tile;
+  case remesh_entry_hit: return node_remesh_tile;
+  case cut_entry_hit: return node_cut_tile;
+  case first_slot + EditUvs: return graph_control(EditUvs);
+  case first_slot + EditPolygons: return graph_control(EditPolygons);
+  case first_slot + Retopologize: return graph_control(Retopologize);
+  default: return std::nullopt;
+  }
 }
 
 inline constexpr int transform_value_axis_first = first_slot;

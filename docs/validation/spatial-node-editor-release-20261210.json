@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-10",
+  "baseline": "1ab3f434755fde476199077fc4bc317980e79864",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "e8475d9a002008ef915665aef00a69921b66fdfec8fd36f76842b4055f43a5f2",
+  "synthetic_runtime_sha256": "2206a6a5036c7a68509540f28b4e2024cb44848353ec38c92f8fb28fa071e8b5",
+  "native_helper_sha256": "0af6a621145488894989eba4d28c694d96b923af9c78f2405957c83ec543704d",
+  "arc_a770_gpu_release": {
+    "passed": 112,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "broad_run_runtime_sha256": "9174901e3dbe0799470ab4ca302fc7b6bfc2f921a81d712c038551aa6e0eda92",
+    "scope": "Selected spatial, persistence, bitmap, topology and UV interoperability checks. The broad run passed 110 checks. Its polygon fixture sampled the first held frame and its paint fixture sampled the release frame. The revised runtime holds Polygons across the capture and samples Paint after the handoff. Both registered replays passed against the same application. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "checks_passed": {"spatial-topology-trays": 203, "spatial-mask-tray": 29, "spatial-node-uv-return": 41},
+    "coverage": "Holding Polygons stages the source. Releasing over Retopo or losing the pointing ray leaves the graph and scene exact. Holding Sculpt on an inactive card preserves the previous active object, and an off-target release preserves selection and focus. Same-button release opens the intended tool. Verify the retained-polygon conversion panel accepts its first thumbstick confirmation after release. Continue through exact topology draft History, worker cancellation, ordered Save, sculpt-layer handoff and UV return.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/document-nodes.cpp", "tests/object-selection.cpp"],
+      "checks_passed": {"spatial-topology-trays": 203, "spatial-node-uv-return": 41},
+      "executable_sha256": "7309d635e15cb5ca8a0861391302f6dd367af8e10a5e32f892483a233d875ef7",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "cross_gpu_replays": ["spatial-polygon-tools-openxr", "spatial-paint-tools-openxr", "spatial-uv-handoff-openxr"],
+    "coverage": "Verify that the Polygons shortcut outlines while held in both eyes, then opens the draft on matching release. Check the paint brush is armed after the Nodes shortcut and that the UV transfer returns to its tray. Save the polygon result and reopen it in a separate synthetic XR session on each GPU.",
+    "devices": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "polygon_outline_validation_runtime_sha256": "e24fa80ef1e5d4fb7e412bd0f6772f1197e71ed80dc0581b8d46e9c42237c940",
+    "both_gpu_polygon_outline_pixels_by_eye": {"before_press": [0, 0], "while_held": [39, 39]},
+    "per_gpu_polygon_submission": {"stereo_submissions": 61, "balanced_image_cycles": 122},
+    "per_gpu_polygon_reopen_submission": {"stereo_submissions": 6, "balanced_image_cycles": 12},
+    "both_gpu_polygon_saved_and_reopened_sha256": "01af5ae3b9f29e4b918cde1efafd6dbd591e185d40abf2d905324c8d44373e6a"
+  },
+  "remaining_validation": "Physical stereo, tray reach, tracking, shortcut readability and task completion on both controllers."
+}

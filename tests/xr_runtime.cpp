@@ -543,6 +543,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     switch (frame) {
     case 12: return node_cut_fixture() ? std::array{.889f, .22f} : std::array{.308f, .22f};
     case 16: return node_cut_fixture() ? std::array{.3515f, .7175f} : std::array{.18f, .305f}; // Plane cut
+    case 17: if (node_cut_fixture()) return {{.3515f, .7175f}}; break;
     case 22: return {{.82f, .373f}};         // Arm placement
     case 31: case 32: return {{.82f, .62f}};  // Press Apply
     case 33: return {{.18f, .62f}};          // Release away
@@ -558,6 +559,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     switch (frame) {
     case 12: return node_remesh_fixture() ? std::array{.887f, .22f} : std::array{.308f, .22f};
     case 16: return node_remesh_fixture() ? std::array{.267f, .145f} : std::array{.645f, .075f};
+    case 17: if (node_remesh_fixture()) return {{.267f, .145f}}; break;
     case 19: return {{.82f, .40f}};           // Isotropic remesh
     case 23: return {{.103f, .646f}};         // Decrease edge length
     case 26: return {{.50f, .819f}};          // Press Apply
@@ -1119,7 +1121,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (uv_tools_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};                   // Nodes
-    case 16: return {{.578f, .317f}};                  // Edit UVs on the active node
+    case 16: case 17: return {{.578f, .317f}};         // Edit UVs on the active node
     case 19: return {{366.f / 640, 85.f / 640}};       // Turn 90
     case 23: return {{460.f / 640, 85.f / 640}};       // Undo
     case 25: return {{554.f / 640, 85.f / 640}};       // Redo
@@ -1135,7 +1137,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (polygon_tools_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
-    case 16: return {{.587f, .145f}};  // Polygons on the active card
+    case 15: case 16: case 17: return {{.587f, .145f}};  // Hold Polygons, then confirm on release
     case 19: return {{.82f, .375f}};   // Faces in the mounted Tools tray
     case 24: case 32: return {{.18f, .498f}}; // Toggle Move selection
     case 30: return {{.18f, .621f}};   // Cross onto the tray while held
@@ -1156,7 +1158,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (retopo_tools_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
-    case 16: return {{.728f, .145f}};  // Retopology on the active card
+    case 16: case 17: return {{.728f, .145f}};  // Retopology on the active card
     case 18: return {{.18f, .375f}};   // Place points on the mounted Tools tray
     case 36: return {{.18f, .498f}};   // Make face
     case 39: return {{.694f, .22f}};   // History
@@ -1174,7 +1176,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (sculpt_tools_fixture()) {
     switch (frame) {
     case 10: return {{.887f, .22f}};   // Open Nodes on the active sculpt
-    case 12: return {{.125f, .075f}};  // Sculpt directly from the card
+    case 12: case 13: return {{.125f, .075f}};  // Sculpt directly from the card
     case 16: return {{.18f, .621f}};   // Mirror X
     case 18: return {{.50f, .498f}};   // Edit mask
     case 20: return {{.50f, .375f}};   // Remove protection
@@ -1193,7 +1195,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (paint_tools_fixture()) {
     switch (frame) {
     case 10: return {{.887f, .22f}};   // Nodes
-    case 12: return {{.535f, .664f}};  // Paint from the mesh card
+    case 12: case 13: return {{.535f, .664f}};  // Paint from the mesh card
     case 14: return {{.18f, .621f}};   // Add paint layer
     case 16: return {{.82f, .498f}};   // Eraser
     case 18: return {{.18f, .926f}};   // Disarm before testing the ordinary channel shortcut
@@ -1993,7 +1995,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 || frame == 32 ||
         frame == 38 || frame == 53 || frame == 62 || frame == 67
       : polygon_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 23 || frame == 25 || frame == 29 ||
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 16 || frame == 18 || frame == 23 || frame == 25 || frame == 29 ||
         frame == 31 || frame == 33 || frame == 37 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 51 || frame == 55 || frame == 59 || frame == 62 || frame == 65
       : retopo_tools_fixture()
@@ -2007,7 +2009,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 20 || frame == 24 ||
         frame == 26 || frame == 32 || frame == 36 || frame == 38 || frame == 41 || frame == 45
       : paint_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
         frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 53 || frame == 57 ||
         frame == 61 || frame == 64 || frame == 68 || frame == 71 || frame == 73 || frame == 76 ||
         frame == 86 || frame == 89 || frame == 97 || frame == 101 || frame == 116 || frame == 122
@@ -2095,7 +2097,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       image["active_selection_marker_pixels"] = marker;
     }
     const bool captured_shape_arm = shape_nodes_fixture() && (frame == 92 || frame == 97);
-    const bool captured_paint_toggle = paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 73 ||
+    const bool captured_paint_toggle = paint_tools_fixture() && (frame == 9 || frame == 17 || frame == 73 ||
         frame == 89 || frame == 97 || frame == 101 || frame == 116 || frame == 122);
     const bool captured_paint_arm = captured_paint_toggle ||
         (paint_tools_fixture() && (frame == 53 || frame == 57 || frame == 61 || frame == 71));
@@ -2211,7 +2213,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (brush_sliders_fixture() && (frame == 13 || frame == 17 || frame == 24 || frame == 32)) ||
         (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 53 || frame == 57 ||
                                    frame == 61 || frame == 71 || frame == 76)) ||
-        (polygon_tools_fixture() && (frame == 29 || frame == 31)) ||
+        (polygon_tools_fixture() && (frame == 13 || frame == 16 || frame == 29 || frame == 31)) ||
         (retopo_tools_fixture() && (frame == 38 || frame == 41 || frame == 44 || frame == 47 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 23 || frame == 40 || frame == 43)) ||
@@ -3084,7 +3086,11 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     }
     const bool transforming = node_drag_fixture() &&
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
-    const bool releasing_card = (texture_set_tray_fixture() && (frame == 23 || frame == 34 || frame == 39)) ||
+    const bool releasing_node_editor = ((sculpt_tools_fixture() || paint_tools_fixture()) && frame == 13) ||
+        ((polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() ||
+          node_remesh_fixture() || node_cut_fixture()) && frame == 17);
+    const bool releasing_card = releasing_node_editor ||
+        (texture_set_tray_fixture() && (frame == 23 || frame == 34 || frame == 39)) ||
         (polygon_tools_fixture() && frame == 33) ||
         (retopo_tools_fixture() && (frame == 44 || frame == 46)) ||
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||

@@ -150,6 +150,14 @@ void SpatialPalette::raster(const EditorState &s) {
   auto tile = [&](spatial_workspace::Tile box, const std::string &label, bool selected = false, bool disabled = false) {
     button(box.x, box.y, box.width, box.height, label, selected, disabled);
   };
+  const auto tile_outline = [&](spatial_workspace::Tile box) {
+    const int x = int(box.x * width_), y = int(box.y * height_);
+    const int width = int(box.width * width_), height = int(box.height * height_), stroke = 2 * unit_;
+    rect(x, y, width, stroke, fg);
+    rect(x, y + height - stroke, width, stroke, fg);
+    rect(x, y, stroke, height, fg);
+    rect(x + width - stroke, y, stroke, height, fg);
+  };
   const auto keyboard = [&](const detail::SpatialText &entry, const std::string &title,
                             const std::string &error, bool multiline, const auto &selected) {
     using namespace detail;
@@ -1242,14 +1250,7 @@ void SpatialPalette::raster(const EditorState &s) {
           text(center, int((box.y + .077f) * height_), detail, fg, room);
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
         if (node_scene_selection(view) && !node.key.group &&
-            std::ranges::find(s.selection_hover, node.key.id) != s.selection_hover.end()) {
-          const int x = int(box.x * width_), y = int(box.y * height_);
-          const int width = int(box.width * width_), height = int(box.height * height_), stroke = 2 * unit_;
-          rect(x, y, width, stroke, fg);
-          rect(x, y + height - stroke, width, stroke, fg);
-          rect(x, y, stroke, height, fg);
-          rect(x + width - stroke, y, stroke, height, fg);
-        }
+            std::ranges::find(s.selection_hover, node.key.id) != s.selection_hover.end()) tile_outline(box);
       }
       node_document_controls();
       if (node_paint) tile(node_paint_tile, "Paint", hovered(node_paint_hit));
@@ -1278,6 +1279,8 @@ void SpatialPalette::raster(const EditorState &s) {
              (graph.card_press && graph.card_press->action == MakeActive));
         text(380 * unit_, 463 * unit_, label, fg, 178 * unit_);
       } else text(320 * unit_, 463 * unit_, label, fg, (show_children || show_parent ? 294 : 612) * unit_);
+      if (graph.editor_press && view.hover[graph.editor_press->pointer] == graph.editor_press->hit)
+        if (const auto box = node_editor_tile(graph.editor_press->hit)) tile_outline(*box);
       if (show_children)
         tile(graph_control(ShowChildren), children ? "Children" : "All nodes", hovered(first_slot + ShowChildren));
       if (show_parent)
@@ -2479,6 +2482,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +
           ":" + std::to_string(s.revision) + ":" + std::to_string(s.active_object) +
           ":" + std::to_string(s.selection_hover[0]) + ":" + std::to_string(s.selection_hover[1]);
+      if (graph.editor_press)
+        signature += ":editor-press:" + std::to_string(graph.editor_press->hit) + ":" +
+            std::to_string(graph.editor_press->pointer);
       if (graph.values) {
         const auto &draft = *graph.values;
         signature += ":transform-values:" + std::to_string(draft.component) + ":" + draft.error + ":" +

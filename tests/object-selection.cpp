@@ -2144,6 +2144,15 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  doc.select_objects(selection, ObjectSelection::Replace);
  check(view().graph.selected == NodeKey{second, false} && view().graph.can_sculpt && doc.copy_scene().active().id == first,
        "Nodes offers Sculpt for the eligible inspected card while another object is active");
+ const auto before_launch = doc.copy_scene().encode();
+ auto &pointer = input.f.hands[1].tracked;
+ aim(node_sculpt_tile); pointer.trigger = 1; input.send();
+ check(view().graph.editor_press && view().page == Page::Nodes && doc.copy_scene().encode() == before_launch,
+       "A held Sculpt shortcut keeps the current object active");
+ aim(tab(size_t(Page::Tools))); pointer.trigger = 0; input.send();
+ check(!view().graph.editor_press && view().page == Page::Nodes && view().graph.selected == NodeKey{second, false} &&
+       doc.frame().state->selected_objects == selection && doc.copy_scene().encode() == before_launch,
+       "Releasing away from Sculpt keeps the inspected card and selection intact");
  click(node_sculpt_tile);
  check(view().page == Page::Tools && view().sculpt_target == SculptBrushTarget{second, detail} && view().owner == owner &&
        doc.frame().state->active_sculpt_layer == detail && doc.frame().state->selected_objects == selection &&
@@ -4034,6 +4043,19 @@ void topology_trays(const std::filesystem::path &directory) {
  focus_node({group, true}); click(graph_control(ShowChildren)); focus_node({mesh, false});
  click(graph_control(RotateMode));
  check(on_origin(), "The editable mesh in a scoped graph has a direct Polygons control");
+ auto &pointer = input.f.hands[1].tracked;
+ aim(graph_control(EditPolygons)); pointer.trigger = 1; input.send();
+ check(on_origin() && doc.frame().state->workspace->graph.editor_press && !doc.frame().state->polygon,
+       "Holding Polygons stages the source card without opening or editing the draft");
+ aim(graph_control(Retopologize)); pointer.trigger = 0; input.send();
+ check(on_origin() && !doc.frame().state->workspace->graph.editor_press && !doc.frame().state->polygon &&
+       !doc.frame().state->retopology && doc.copy_scene().encode() == original,
+       "Releasing on another shortcut cancels the draft launch and preserves the exact scene");
+ aim(graph_control(EditPolygons)); pointer.trigger = 1; input.send();
+ pointer.aimValid = false; input.send(); pointer.aimValid = true; input.send();
+ pointer.trigger = 0; input.send();
+ check(on_origin() && !doc.frame().state->workspace->graph.editor_press && !doc.frame().state->polygon,
+       "Tracking loss cancels a held editor shortcut and reacquisition cannot open it");
  click(graph_control(EditPolygons)); polygon_ready();
  check(doc.frame().state->polygon && doc.frame().state->workspace &&
        doc.frame().state->workspace->page == Page::Tools && doc.copy_scene().encode() == original,
@@ -4044,7 +4066,6 @@ void topology_trays(const std::filesystem::path &directory) {
  click(tab(2)); click(tab(4));
  check(doc.frame().state->workspace->page == Page::Tools && !doc.frame().state->selection_mode,
        "Selection and graph tabs respect the live polygon draft");
- auto &pointer = input.f.hands[1].tracked;
  aim(tile_named("Faces").first); input.send();
  pointer.trigger = 1; input.send(); polygon_ready();
  input.point(1,{0,0,3},false); input.send();

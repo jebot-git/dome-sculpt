@@ -25,6 +25,15 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Nodes shortcuts for Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and
+Plane cut confirm on trigger release. The button outlines while held over
+the same target. Releasing elsewhere, losing tracking or changing the
+source cancels the launch before editing or changing the active mesh.
+The Arc A770 Release passed 112 selected checks, including 51
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs drew the same
+held outline and saved and reopened the same polygon project byte for byte.
+[Editor shortcut evidence](validation/spatial-node-editor-release-20261210.json)
+
 **Select objects** in Nodes now accepts direct controller picks from the
 scene as well as card presses. Point at or touch a mesh, then release on the
 same target to toggle it in the batch. The scene marker and card outline

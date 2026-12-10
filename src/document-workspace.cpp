@@ -52,7 +52,8 @@ bool workspace_history_available(const spatial_workspace::View &view) {
   const bool authoring = workspace_document_controls(view) || view.page == Page::Tools ||
       view.page == Page::Functions || view.page == Page::Selection ||
       (view.page == Page::Skin && view.skin.cleanup && !view.skin.busy && !view.skin.cleanup_press);
-  return authoring && !view.graph.link && !view.graph.card_press && !view.graph.values && !view.document_press &&
+  return authoring && !view.graph.link && !view.graph.card_press && !view.graph.editor_press &&
+      !view.graph.values && !view.document_press &&
       !view.object_nodes.press && !view.object_nodes.rename && !view.object_nodes.delete_review &&
       !view.object_nodes.weight_drag && !view.selection_tray.press && !view.brush_slider_press &&
       !view.cut_placing && !view.cut_press;
@@ -2201,30 +2202,33 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       return true;
     }
   }
+  const auto release_neutral_input = [&] {
+    // Both hands must release, including a hand that temporarily lost tracking.
+    // A held input on reacquisition cannot fall through as a scene gesture.
+    if (!std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) return false;
+    state_.workspace_release = false;
+    for (size_t i = 0; i < frame.hands.size(); ++i) {
+      const auto &hand = frame.hands[i];
+      if (!hand.tracked.valid) continue;
+      if (state_.workspace) state_.workspace->ready[i] = tracked_controller(hand);
+      state_.selection_pressed[i] = state_.selection_release[i] = false;
+      texture_face_pressed_[i] = false;
+      SpatialSample released;
+      released.id = uint32_t(i + 1);
+      released.sequence = frame.sequence;
+      released.time = frame.time;
+      released.tracked = released.focused = true;
+      released.kind = hand.kind;
+      input_.update(released);
+    }
+    return true;
+  };
   if (state_.workspace_release) {
     if (auto &view = state_.workspace; view) {
       if (tracked_controller(frame.hands[view->owner])) view->panel = spatial_workspace_panel(frame, view->owner);
       else close_spatial_workspace_locked();
     }
-    // Both hands must release, including a hand that temporarily lost tracking.
-    // A held input on reacquisition cannot fall through as a scene gesture.
-    if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
-      state_.workspace_release = false;
-      for (size_t i = 0; i < frame.hands.size(); ++i) {
-        const auto &hand = frame.hands[i];
-        if (!hand.tracked.valid) continue;
-        if (state_.workspace) state_.workspace->ready[i] = tracked_controller(hand);
-        state_.selection_pressed[i] = state_.selection_release[i] = false;
-        texture_face_pressed_[i] = false;
-        SpatialSample released;
-        released.id = uint32_t(i + 1);
-        released.sequence = frame.sequence;
-        released.time = frame.time;
-        released.tracked = released.focused = true;
-        released.kind = hand.kind;
-        input_.update(released);
-      }
-    }
+    release_neutral_input();
     state_.hands = frame.hands;
     publish_locked(false, false);
     return true;
@@ -2504,6 +2508,29 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (dismiss || action == close_hit) {
     cancel_mounted_topology_gesture_locked();
     dismiss_spatial_workspace_locked();
+    publish_locked(false, false);
+    return true;
+  }
+  bool confirmed_editor = false;
+  if (view->graph.editor_press) {
+    const auto press = *view->graph.editor_press;
+    const auto &pointer = frame.hands[press.pointer];
+    const bool current = view->page == Page::Nodes && view->graph.selected == press.key &&
+        press.source == spatial_workspace_source_locked() && tracked_aim(press.pointer) &&
+        std::isfinite(pointer.tracked.trigger) && !pointer.joystick && spatial_workspace_ready_locked();
+    const bool released = pointer.tracked.trigger <= .25f;
+    if (!current || released) view->graph.editor_press.reset();
+    if (!current || !released || view->hover[press.pointer] != press.hit) {
+      publish_locked(false, false);
+      return true;
+    }
+    action = press.hit;
+    pointer_owner = press.pointer;
+    confirmed_editor = true;
+  } else if (view->page == Page::Nodes && node_editor_tile(action)) {
+    if (view->graph.selected && spatial_workspace_ready_locked())
+      view->graph.editor_press = NodeGraph::EditorPress{spatial_workspace_source_locked(),
+          *view->graph.selected, pointer_owner, action};
     publish_locked(false, false);
     return true;
   }
@@ -4095,7 +4122,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       catch (...) { cancel_native_locked(); throw; }
     } else view->contact_paint_pointer.reset();
   }
-  if (before == published_.load()) publish_locked(false, false);
+  const bool armed_editor = confirmed_editor && state_.workspace_release && release_neutral_input();
+  if (armed_editor || before == published_.load()) publish_locked(false, false);
   return true;
 }
 }

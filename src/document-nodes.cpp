@@ -387,6 +387,8 @@ void Document::update_spatial_nodes_locked() {
   if (graph.card_press && (graph.card_press->source != source ||
       (graph.card_press->action == MakeActive && graph.card_press->activation_epoch != state_.input_epoch)))
     graph.card_press.reset();
+  if (graph.editor_press && (graph.editor_press->source != source || graph.selected != graph.editor_press->key))
+    graph.editor_press.reset();
   if ((graph.move && graph.move->source != source) || (graph.link && graph.link->source != source)) {
     graph.move.reset();
     cancel_spatial_node_link_locked();

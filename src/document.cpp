@@ -1197,7 +1197,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     const auto &nodes = view.object_nodes;
     const bool document_actions = spatial_workspace::workspace_document_controls(view) &&
         view.draft.kind == spatial_workspace::Draft::None && !graph.link && !graph.drag && !graph.move &&
-        !graph.values && !graph.card_press && !nodes.press && !nodes.weight_drag && !nodes.delete_review &&
+        !graph.values && !graph.card_press && !graph.editor_press && !nodes.press && !nodes.weight_drag && !nodes.delete_review &&
         !view.history.press && !spatial_workspace::workspace_keyboard(view) && spatial_workspace_ready_locked();
     for (size_t i = 0; i < view.document_enabled.size(); ++i)
       view.document_enabled[i] = document_actions && command_enabled_locked(spatial_workspace::node_document_commands[i]);
