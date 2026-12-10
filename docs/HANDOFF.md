@@ -25,6 +25,17 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Rig Fit keeps its staged landmarks, settings and page across a close or
+focused grip tracking loss. An unfinished placement is rolled back. Apply
+confirms on release, and either hand can reopen Cancel and Save when ready
+for the same worker. An accepted fit remains available after completion
+with the tray closed. Existing-rig results return to their joint branch.
+The GPU Release passed 131 selected Arc A770 tests, including 52
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved the same
+fitted project. The 35 mounted and 16 radial native fitting checks passed
+with scoped host sanitizers.
+[Rig Fit handoff evidence](validation/spatial-rig-fit-handoff-20261210.json)
+
 Bind, Transfer and Apply cleanup confirm on trigger release. Close or grip
 tracking loss lets the other hand recover the exact worker's Cancel and
 Save when ready controls. A cleanup that completes with the tray closed

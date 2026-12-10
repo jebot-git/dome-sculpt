@@ -127,6 +127,14 @@ Use **Rig joints** to return to the same branch. Verify the locked weight,
 and undo the cleanup to restore the prior weights. Repeat the confirmation
 with Bind or Transfer, releasing away the first time and over the button
 the second time. Check the named actions in History on a disposable project.
+Open **Fit rig** and stage a landmark. Close and remount on the other
+controller and check the same marker page and fitting settings. Start
+placing a second marker, then interrupt the holder's grip tracking. Remount
+and check that the unfinished placement rolled back and the first marker
+remains staged. Hold Apply and release away. Repeat over Apply, then close
+and remount during the worker. Check Cancel and Save when ready, and reopen
+the saved fit from disk. For an existing rig, start from a joint branch and
+return to that branch from the result.
 From **Rig joints**, open **Pose rotation** and stage a change. Check that the
 title, axis values and confirmation controls are readable at normal reach on
 both hands. Hold **Apply**, check its outline and release away from it. The

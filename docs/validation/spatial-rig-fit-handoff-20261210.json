@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-10",
+  "baseline": "161ee2909db3a855352fd603c76c9ec6ccb504d4",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "c30e80897a6d46ebcd70b713e4c2d06b3e2fd2cf704f412c7de1d9d97526bc18",
+  "synthetic_runtime_sha256": "f183f7e15d2cfa58c5ff047eb295f676a441903aed1a8b8faa8a3f8e90bb1e22",
+  "native_helper_sha256": "c28b6e1fc3ce240e02b9f3c45a52bdd311c76dd416361e7f8741f815437e942f",
+  "arc_a770_gpu_release": {
+    "passed": 131,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 52,
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin authoring, rig fit, volume binding and surface heat checks."
+  },
+  "native_uhd_770": {
+    "passed": 35,
+    "scope": "Reflected and sheared fitting source with real paint and artist morph. Park and restore the exact settings draft, roll back interrupted marker placement, reject off-target or stale confirmation, recover a gated native fit, cancel ordered saves, save a fit finished closed, return to its original joint branch, preserve exact history and clear parked state on focus loss."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "mounted-fit": 35,
+      "radial-fit": 16
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/rig-fit-controller.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-rig-fit.cpp"
+    ],
+    "executable_sha256": "333616015a0158f81c0718e2a76241cbe7aebdd250e25ef2b1b7127f2c0cf1f0",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_fit_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 61,
+      "acquires": 122,
+      "releases": 122,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 60798
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 43276
+        }
+      },
+      "unconfirmed_project_sha256": "b5de35f027e329c776afc0351bba606fe10b7523da1af5555fc035c7ba870263",
+      "saved_sha256": "d6508ef284c3052eb768d11d9af873cdab5a2b9efa2258279454cf233286320f"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 61,
+      "acquires": 122,
+      "releases": 122,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 60798
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 43276
+        }
+      },
+      "unconfirmed_project_sha256": "b5de35f027e329c776afc0351bba606fe10b7523da1af5555fc035c7ba870263",
+      "saved_sha256": "d6508ef284c3052eb768d11d9af873cdab5a2b9efa2258279454cf233286320f"
+    },
+    "scope": "Both eyes render the held Apply and the accepted tray after Close and remount on the other hand. A run ending before release preserves the entire source. Both GPUs write the same fitted project with the accepted landmark and skin."
+  },
+  "physical_headset": "Pending"
+}

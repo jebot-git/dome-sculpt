@@ -156,10 +156,12 @@ void Document::fit_humanoid_rig(HumanLandmarks landmarks,RigFitOptions options,A
  if(scene_.active().deformation&&scene_.active().deformation->skeleton)
   throw std::logic_error("Use source-preserving rest fitting for the existing rig");
  const auto report=std::make_shared<std::string>();
+ auto work = std::make_shared<AssetWork>();
+ work->scene_edit = spatial_workspace::Edit::FitHumanoidRig;
  queue_scene_operation_locked("Fit humanoid rig",[id,landmarks=std::move(landmarks),options,report](Scene &scene,const auto &cancelled){
   auto fit=author_humanoid_fit(scene,id,landmarks,options,cancelled);
   *report="Humanoid rig fitted: "+std::to_string(fit.bones)+" bones"+(fit.bound?" with editable skin weights":"; use automatic skin bind to attach weights");
- },expected,report);
+ },expected,report,std::move(work));
 }
 namespace {
 Vec3 local_point(const AffineTransform &m,Vec3 p){auto q=m.inverse().point({p.x,p.y,p.z});return {float(q[0]),float(q[1]),float(q[2])};}
@@ -191,7 +193,9 @@ void Document::begin_rig_fit_locked(){
  if(o.deformation&&o.deformation->skeleton){next->rest_source=o.deformation;next->linked_objects=rig_rest_linked_objects(scene_,o.id);const auto heads=o.deformation->skeleton->segments();const auto rest=o.deformation->skeleton->world();for(size_t j=0;j<heads.size();++j){next->bone_heads.push_back(heads[j][0]);next->bone_parents.push_back(o.deformation->skeleton->bones[j].parent);next->bone_lengths.push_back(detail::rig_fit_world_length(next->world,rest[j],o.deformation->skeleton->bones[j].length));}}
  if(o.deformation&&o.deformation->landmarks)next->landmarks=*o.deformation->landmarks;
  else if(o.deformation&&o.deformation->skeleton&&o.deformation->humanoid){auto segments=o.deformation->skeleton->segments();for(auto &[role,joint]:o.deformation->humanoid->joints)next->landmarks.points.emplace(role,segments.at(joint)[0]);}
- Transaction transaction(*this);state_.rig_fit=std::move(next);state_.weights.enabled=false;state_.shape_sculpt=false;state_.message="Place and review every required humanoid landmark";publish_locked(false,false);transaction.commit(false);
+ Transaction transaction(*this);
+ if (state_.workspace_location) state_.workspace_location->fit.reset();
+ state_.rig_fit=std::move(next);state_.weights.enabled=false;state_.shape_sculpt=false;state_.message="Place and review every required humanoid landmark";publish_locked(false,false);transaction.commit(false);
 }
 void Document::configure_rig_fit(RigFitView view){
  validate_view(view);std::lock_guard lock(model_mutex_);
@@ -204,17 +208,38 @@ void Document::configure_rig_fit(RigFitView view){
  auto next=std::make_shared<const RigFitView>(std::move(view));Transaction transaction(*this);state_.rig_fit=std::move(next);publish_locked(false,false);transaction.commit(false);
 }
 void Document::accept_rig_fit(){std::lock_guard lock(model_mutex_);accept_rig_fit_locked();}
-void Document::accept_rig_fit_locked(){
- if(!rig_fit_source_matches_locked()||state_.rig_fit->placing)throw std::logic_error("Finish landmark placement on the current fitting source");
- const auto view=state_.rig_fit;
- const auto report=std::make_shared<std::string>();const AssetSource expected{view->generation,view->revision,view->object,view->edit_authority};
- if(view->rest_source){
-  const auto edits=rig_fit_rest_edits(*view);const auto linked=view->linked_rest;
-  if(!rig_fit_linked_targets_editable_locked(*view))throw std::logic_error("A linked rig part is read-only; release isolation or select all affected parts");
-
-  queue_scene_operation_locked(view->restore_source?"Restore original source":"Fit existing rig",[view,edits,linked,report](Scene &scene,const auto &cancelled){RigRestOptions options;options.linked=linked;options.linked_objects=view->linked_objects;if(view->restore_source)restore_rig_source(scene,view->object,options,cancelled);else author_rig_rest(scene,view->object,edits,options,cancelled);*report=view->restore_source?"Original source restored":"Existing rig fitted; skin pose and first source retained";},expected,report);return;
- }
- queue_scene_operation_locked("Fit humanoid rig",[view,report](Scene &scene,const auto &cancelled){auto result=author_humanoid_fit(scene,view->object,view->landmarks,view->options,cancelled);*report="Humanoid rig fitted: "+std::to_string(result.bones)+" bones";},expected,report);
+void Document::accept_rig_fit_locked(std::shared_ptr<AssetWork> work) {
+  if (!rig_fit_source_matches_locked() || state_.rig_fit->placing)
+    throw std::logic_error("Finish landmark placement on the current fitting source");
+  const auto view = state_.rig_fit;
+  const auto report = std::make_shared<std::string>();
+  const AssetSource expected{view->generation, view->revision, view->object, view->edit_authority};
+  if (!work) work = std::make_shared<AssetWork>();
+  if (view->rest_source) {
+    const auto edits = rig_fit_rest_edits(*view);
+    if (!rig_fit_linked_targets_editable_locked(*view))
+      throw std::logic_error("A linked rig part is read-only; release isolation or select all affected parts");
+    work->scene_edit = view->restore_source ? spatial_workspace::Edit::RestoreOriginalRig : spatial_workspace::Edit::FitExistingRig;
+    queue_scene_operation_locked(view->restore_source ? "Restore original source" : "Fit existing rig",
+        [view, edits, report](Scene &scene, const auto &cancelled) {
+          RigRestOptions options;
+          options.linked = view->linked_rest;
+          options.linked_objects = view->linked_objects;
+          if (view->restore_source) {
+            restore_rig_source(scene, view->object, options, cancelled);
+            *report = "Original source restored";
+          } else {
+            author_rig_rest(scene, view->object, edits, options, cancelled);
+            *report = "Existing rig fitted; skin pose and first source retained";
+          }
+        }, expected, report, std::move(work));
+    return;
+  }
+  work->scene_edit = spatial_workspace::Edit::FitHumanoidRig;
+  queue_scene_operation_locked("Fit humanoid rig", [view, report](Scene &scene, const auto &cancelled) {
+    const auto result = author_humanoid_fit(scene, view->object, view->landmarks, view->options, cancelled);
+    *report = "Humanoid rig fitted: " + std::to_string(result.bones) + " bones";
+  }, expected, report, std::move(work));
 }
 void Document::cancel_rig_fit(AssetSource expected){std::lock_guard lock(model_mutex_);if(!state_.rig_fit)return;
  if(expected.generation&&(expected.generation!=state_.rig_fit->generation||expected.revision!=state_.rig_fit->revision||expected.object!=state_.rig_fit->object||expected.edit_authority!=state_.rig_fit->edit_authority))return;Transaction transaction(*this);state_.rig_fit.reset();contact_rearmed_={};state_.selection_release={true,true};input_.cancel();publish_locked(false,false);transaction.commit(false);}

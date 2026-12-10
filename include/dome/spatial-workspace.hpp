@@ -17,7 +17,7 @@
 #include <string_view>
 #include <variant>
 
-namespace dome { struct AssetWork; struct ExportWork; struct ProjectionView; }
+namespace dome { struct AssetWork; struct ExportWork; struct ProjectionView; struct RigFitView; }
 
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural, Recovery, AddSculpt, Expressions };
@@ -29,7 +29,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
                   CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
                   CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial,
-                  BakeSurface, ClearBake, BindSkin, TransferSkin };
+                  BakeSurface, ClearBake, BindSkin, TransferSkin, FitHumanoidRig, FitExistingRig, RestoreOriginalRig };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -444,7 +444,22 @@ struct RigFitTray {
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::array<ToolControl, 8> controls{};
   std::optional<RigFitPress> press;
+  struct ApplyPress {
+    std::array<uint64_t, 4> source;
+    std::shared_ptr<const RigFitView> draft;
+    size_t pointer;
+  };
+  std::optional<ApplyPress> apply_press;
   std::optional<std::array<uint64_t, 4>> result_source;
+  std::weak_ptr<const AssetWork> work;
+  std::array<uint64_t, 4> work_source{};
+};
+struct RigFitLocation {
+  std::array<uint64_t, 4> source;
+  Page back;
+  size_t page;
+  bool finished;
+  std::shared_ptr<const RigFitView> draft;
   std::weak_ptr<const AssetWork> work;
 };
 
@@ -740,8 +755,8 @@ struct View {
   std::string draft_status;
 };
 
-// Browse state only. A reopened tray derives its controls and targets from
-// the current document and receives fresh controller input.
+// Persist the tray's browsing context and authenticated draft or job. A
+// reopened tray rebuilds its controls and receives fresh controller input.
 struct TrayLocation {
   Page page;
   DraftContext draft;
@@ -765,6 +780,7 @@ struct TrayLocation {
   std::optional<RemeshTray> remesh;
   std::optional<BakeLocation> bake;
   std::optional<SkinLocation> skin;
+  std::optional<RigFitLocation> fit;
 };
 
 struct Resume {
@@ -1289,6 +1305,9 @@ inline const char *edit_label(Edit edit) {
   case Edit::ClearBake: return "Clear baked surface";
   case Edit::BindSkin: return "Bind skin";
   case Edit::TransferSkin: return "Transfer skin weights";
+  case Edit::FitHumanoidRig: return "Fit humanoid rig";
+  case Edit::FitExistingRig: return "Fit existing rig";
+  case Edit::RestoreOriginalRig: return "Restore original rig";
   case Edit::RenameShape: return "Rename shape key";
   case Edit::ApplyExpressions: return "Apply expressions";
   case Edit::CreateTextureSet: return "Create texture set";

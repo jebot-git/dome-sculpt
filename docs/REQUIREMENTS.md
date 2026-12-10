@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Rig Fit restores the staged marker or settings page when the tray is
+closed or its holder loses grip tracking while focused. An unfinished
+placement rolls back before the draft can remount. Apply confirms on
+trigger release over the same button with the same fitting draft. Either
+controller can reopen the running worker's Cancel and Save when ready, or
+the accepted result. Existing-rig fitting returns to the originating joint
+branch. History names humanoid fitting, rest fitting and source restoration.
+[Rig Fit handoff evidence](validation/spatial-rig-fit-handoff-20261210.json)
+
 Mounted Bind, Transfer and Apply cleanup confirm on release over the held
 button. They capture the recipient, skin settings, joint locks and any
 explicit batch selection. The other controller can remount the same Skin

@@ -3316,6 +3316,8 @@ endif()
 if(BUILD_TESTING)
   add_executable(dome-sculpt-rig-fit-controller-test tests/rig-fit-controller.cpp)
   target_link_libraries(dome-sculpt-rig-fit-controller-test PRIVATE dome-sculpt-core)
+  target_link_options(dome-sculpt-rig-fit-controller-test PRIVATE
+    -Wl,--wrap=_ZN4dome19author_humanoid_fitERNS_5SceneEmRKNS_14HumanLandmarksERKNS_13RigFitOptionsERKSt8functionIFbvEE)
   add_test(NAME rig-fit-controller COMMAND dome-sculpt-rig-fit-controller-test)
   add_test(NAME spatial-rig-fit-tray COMMAND dome-sculpt-rig-fit-controller-test --tray)
   set_tests_properties(rig-fit-controller spatial-rig-fit-tray PROPERTIES TIMEOUT 120)

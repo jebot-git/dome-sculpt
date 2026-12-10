@@ -705,6 +705,7 @@ void SpatialPalette::raster(const EditorState &s) {
         if (control.label) tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
       }
       tile(fit_apply_tile, fit.apply, hovered(fit_apply_hit), !fit.can_apply);
+      if (fit.apply_press && view.hover[fit.apply_press->pointer] == fit_apply_hit) tile_outline(fit_apply_tile);
       if (!s.error.empty()) text(320*unit_, 437*unit_, s.error, fg, 574*unit_);
       return;
     }
@@ -2367,7 +2368,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(fit.settings) + std::to_string(fit.placing) + std::to_string(fit.busy) +
           std::to_string(fit.finished) + std::to_string(fit.can_apply) + std::to_string(fit.can_save) + ":" +
           std::to_string(fit.page) + ":" + std::to_string(fit.pages) + ":" +
-          std::to_string(fit.press ? int(fit.press->row) : -1) + ":" +
+          std::to_string(fit.press ? int(fit.press->row) : -1) + ":" + std::to_string(bool(fit.apply_press)) + ":" +
           std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset) + ":" + s.message + ":" + s.error;
       for (size_t i = 0; i < fit.count; ++i) {

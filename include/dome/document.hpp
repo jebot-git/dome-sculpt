@@ -1145,6 +1145,7 @@ private:
   void update_spatial_skin_locked();
   void finish_spatial_skin_locked(const std::shared_ptr<AssetWork> &, const SculptObject &previous);
   void update_spatial_rig_fit_locked();
+  void finish_spatial_rig_fit_locked(const std::shared_ptr<AssetWork> &);
   void update_spatial_remesh_locked();
   void apply_spatial_remesh_locked();
   void finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
@@ -1265,7 +1266,7 @@ private:
   bool rig_fit_command_enabled_locked(SpatialCommand) const;
   void rig_fit_command_locked(SpatialCommand, uint32_t pointer = 0);
   void begin_rig_fit_locked();
-  void accept_rig_fit_locked();
+  void accept_rig_fit_locked(std::shared_ptr<AssetWork> = {});
   bool process_rig_fit_spatial_locked(const SpatialFrame &);
   bool skin_target_ready_locked() const;
   bool skin_cleanup_ready_locked() const;

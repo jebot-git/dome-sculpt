@@ -98,7 +98,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes or shape_nodes or skin_cleanup:
+    if (creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes or
+        shape_nodes or skin_cleanup or rig_fit_tray):
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
@@ -140,8 +141,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or
                         material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff or bake_tray or
-                        skin_tray or skin_cleanup) else frames
-    cancel_frame = 34 if skin_cleanup else 23 if selection_inspect else None
+                        skin_tray or skin_cleanup or rig_fit_tray) else frames
+    cancel_frame = 40 if rig_fit_tray else 34 if skin_cleanup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
         with (output / 'cancelled.log').open('w') as stream:
@@ -709,7 +710,7 @@ assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
     'cut_tray_wait_frames', 'bake_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'material_grid_wait_frames',
-    'shape_weight_wait_frames', 'uv_handoff_wait_frames', 'skin_tray_wait_frames',
+    'shape_weight_wait_frames', 'uv_handoff_wait_frames', 'skin_tray_wait_frames', 'rig_fit_tray_wait_frames',
     'node_delete_wait_frames', 'sculpt_mask_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '47', '50', '58'), True)
@@ -781,7 +782,7 @@ samples = {
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'skin-cleanup': (6, 13, 18, 24, 26, 32, 59, 67),
-    'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
+    'rig-fit-tray': (6, 13, 18, 20, 24, 31, 52, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
     'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 85, 90, 93, 99, 103),
@@ -1148,6 +1149,14 @@ for eye in ('0', '1'):
         edge = (.510, .792, .522, .835)
         white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (31, 34)]
         assert white[1] > white[0] + 10, ('Transfer outlines the held confirmation in each eye', eye, white)
+    elif rig_fit_tray:
+        frames_to_compare = samples
+        images = state['workspace_images']
+        assert state['rig_fit_tray_result_ready'] and state['rig_fit_tray_save_ready']
+        assert images['46'][eye]['backing_pixels'] == 0 and images['52'][eye]['backing_pixels'] > 5000
+        edge = (.348, .899, .365, .951)
+        white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (37, 40)]
+        assert white[1] > white[0] + 10, ('Rig Fit outlines the held Apply in each eye', eye, white)
     elif paint_tools:
         frames_to_compare = (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 64, 71, 76)
         images = state['workspace_images']

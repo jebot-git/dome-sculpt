@@ -1465,9 +1465,10 @@ void Document::update_spatial_rig_fit_locked() {
   tray.available = view.draft.kind == Draft::None && !state_.rig_fit &&
       command_enabled_locked(Command::RigFitBegin);
   if (view.page != Page::RigFit) return;
-  tray.busy = state_.asset_busy;
-  tray.can_save = command_enabled_locked(Command::Save);
   const auto source = spatial_workspace_source_locked();
+  const auto work = tray.work.lock();
+  tray.busy = state_.asset_busy && work && work == asset_work_.load() && tray.work_source == source;
+  tray.can_save = command_enabled_locked(Command::Save);
   if (tray.target != target.id || tray.generation != state_.generation ||
       (tray.result_source && *tray.result_source != source) ||
       (!state_.rig_fit && !tray.finished && !tray.busy)) {
@@ -1535,6 +1536,20 @@ void Document::update_spatial_rig_fit_locked() {
                       {rest ? "Place bone head" : "Place landmark", Command::RigFitPlace, true},
                       {"Remove landmark", Command::RigFitRemove, !rest && present}}};
   }
+}
+
+void Document::finish_spatial_rig_fit_locked(const std::shared_ptr<AssetWork> &work) {
+  using namespace spatial_workspace;
+  auto &view = state_.workspace;
+  if (view && view->page == Page::RigFit && view->fit.work.lock() == work) view->fit.finished = true;
+  auto &location = state_.workspace_location;
+  if (!location || !location->fit || location->generation != state_.generation ||
+      location->active_object != scene_.active().id || location->fit->source[3] != state_.edit_authority ||
+      location->fit->work.lock() != work) return;
+  location->content = content_;
+  location->fit->finished = true;
+  location->fit->draft.reset();
+  location->fit->work.reset();
 }
 
 void Document::update_spatial_files_locked() {
@@ -2089,7 +2104,8 @@ void Document::dismiss_spatial_workspace_locked() {
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
-    .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt, .bake = std::nullopt, .skin = std::nullopt
+    .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt, .bake = std::nullopt,
+    .skin = std::nullopt, .fit = std::nullopt
   };
   if (view.page == Page::Remesh && view.remesh.busy) {
     location.remesh = view.remesh;
@@ -2104,6 +2120,21 @@ void Document::dismiss_spatial_workspace_locked() {
     const auto &skin = view.skin;
     location.skin = SkinLocation{skin.busy ? skin.work_source : spatial_workspace_source_locked(), skin.reference,
         skin.method, skin.back, skin.page, skin.batch, skin.cleanup, skin.busy ? skin.work : std::weak_ptr<const AssetWork>{}};
+  }
+  if (view.page == Page::RigFit && view.fit.target == location.active_object &&
+      (view.fit.finished || rig_fit_source_matches_locked())) {
+    const auto &fit = view.fit;
+    auto draft = fit.finished ? nullptr : state_.rig_fit;
+    if (draft && draft->placing) {
+      auto ready = std::make_shared<RigFitView>(*draft);
+      rig_fit_selection_point(*ready, ready->before_placement);
+      ready->placing = ready->pressed = ready->armed = false;
+      ready->owner = 0;
+      ready->before_placement.reset();
+      draft = std::move(ready);
+    }
+    location.fit = RigFitLocation{fit.busy ? fit.work_source : spatial_workspace_source_locked(),
+        fit.back, fit.page, fit.finished, std::move(draft), fit.busy ? fit.work : std::weak_ptr<const AssetWork>{}};
   }
   close_spatial_workspace_locked();
   state_.workspace_location = std::move(location);
@@ -2162,11 +2193,25 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.skin.work = skin->work;
     view.skin.work_source = skin->source;
   }
+  if (const auto &fit = location->fit; fit && !state_.rig_fit && location->active_object == scene_.active().id &&
+      location->content == content_ && fit->source[3] == state_.edit_authority && object_editable_locked(location->active_object) &&
+      (fit->finished || (fit->draft && fit->source == spatial_workspace_source_locked()))) {
+    view.page = Page::RigFit;
+    view.fit.target = location->active_object;
+    view.fit.generation = location->generation;
+    view.fit.back = fit->back;
+    view.fit.page = fit->page;
+    view.fit.finished = fit->finished;
+    view.fit.work = fit->work;
+    view.fit.work_source = fit->source;
+    state_.rig_fit = fit->draft;
+  }
   if (view.page == Page::Projection && location->active_object != scene_.active().id) view.page = Page::Tools;
   if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
   if (object_nodes_page(view.page) || view.history.return_graph ||
       (view.page == Page::Bake && view.bake.back == Page::Materials) ||
-      (view.page == Page::Skin && view.skin.back == Page::Joints)) {
+      (view.page == Page::Skin && view.skin.back == Page::Joints) ||
+      (view.page == Page::RigFit && view.fit.back == Page::Joints)) {
     if (location->active_object != scene_.active().id) {
       if (view.page == Page::History) view.history.return_graph.reset();
       else view.page = Page::Nodes;
@@ -2342,12 +2387,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return asset && tray.work.lock() == asset && tray.work_source == spatial_workspace_source_locked() &&
         tray.target == scene_.active().id;
   };
+  const auto owns_fit = [&](const RigFitTray &tray) {
+    return asset && tray.work.lock() == asset && tray.work_source == spatial_workspace_source_locked() &&
+        tray.target == scene_.active().id;
+  };
   if (view && !tracked_controller(frame.hands[view->owner])) {
     const bool resumable = view->draft == draft && !resume &&
         ((view->page == Page::Functions && pending_topology) ||
          (view->page == Page::Remesh && owns_remesh(view->remesh)) ||
          (view->page == Page::Bake && owns_bake(view->bake)) ||
-         (view->page == Page::Skin && owns_skin(view->skin)) || spatial_workspace_ready_locked());
+         (view->page == Page::Skin && owns_skin(view->skin)) ||
+         (view->page == Page::RigFit && (owns_fit(view->fit) || rig_fit_source_matches_locked())) ||
+         spatial_workspace_ready_locked());
     cancel_mounted_topology_gesture_locked();
     if (resumable) dismiss_spatial_workspace_locked();
     else close_spatial_workspace_locked();
@@ -2396,7 +2447,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
        (view->page == Page::Bake && owns_bake(view->bake)) ||
        (view->page == Page::Skin && owns_skin(view->skin)) ||
-       (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
+       (view->page == Page::RigFit && owns_fit(view->fit)) ||
        (view->page == Page::Expressions && view->expressions.busy) ||
        (view->page == Page::Remesh && owns_remesh(view->remesh)) ||
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
@@ -2442,8 +2493,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_skin = asset && location && location->skin && location->draft == draft &&
         location->active_object == scene_.active().id && location->skin->source == spatial_workspace_source_locked() &&
         location->skin->work.lock() == asset;
+    const bool reopen_fit = asset && location && location->fit && location->draft == draft &&
+        location->active_object == scene_.active().id && location->fit->source == spatial_workspace_source_locked() &&
+        location->fit->work.lock() == asset;
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
-        !spatial_workspace_ready_locked())
+        !reopen_fit && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
@@ -3165,6 +3219,24 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
   }
+  else if (view->fit.apply_press) {
+    auto &fit = view->fit;
+    const auto &press = *fit.apply_press;
+    const auto &hand = frame.hands[press.pointer];
+    if (!tracked_aim(press.pointer) || !std::isfinite(hand.tracked.trigger) || hand.joystick ||
+        !mounted_fit || !fit.can_apply || press.source != spatial_workspace_source_locked() ||
+        press.draft != state_.rig_fit) fit.apply_press.reset();
+    else if (hand.tracked.trigger <= .25f) {
+      const auto confirm = view->hover[press.pointer] == fit_apply_hit;
+      fit.apply_press.reset();
+      if (confirm) {
+        auto work = std::make_shared<AssetWork>();
+        fit.work = work;
+        fit.work_source = spatial_workspace_source_locked();
+        accept_rig_fit_locked(std::move(work));
+      }
+    }
+  }
   else if (view->fit.press) {
     auto &tray = view->fit;
     const auto press = *tray.press;
@@ -3797,7 +3869,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto page = action == fit_apply_hit ? Page::Joints : fit.back;
         view->page = page;
         if (page == Page::Joints) {
-          if (action == fit_apply_hit || view->object_nodes.object != fit.target) {
+          if (fit.back != Page::Joints || view->object_nodes.object != fit.target) {
             view->object_nodes = {};
             view->object_nodes.object = fit.target;
           }
@@ -3806,8 +3878,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (!fit.finished) rig_fit_command_locked(SpatialCommand::RigFitCancel);
       } else if (action == fit_save_hit && fit.finished) command = SpatialCommand::Save;
       else if (action == fit_apply_hit && fit.can_apply) {
-        accept_rig_fit_locked();
-        view->fit.work = asset_work_.load();
+        fit.apply_press = RigFitTray::ApplyPress{spatial_workspace_source_locked(), state_.rig_fit, pointer_owner};
       } else if (action == fit_mode_hit && mounted_fit) {
         fit.page = (fit.settings ? state_.rig_fit->role : state_.rig_fit->parameter) / asset_source_page_size;
         rig_fit_command_locked(SpatialCommand::RigFitOptions);

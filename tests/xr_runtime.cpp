@@ -351,7 +351,7 @@ int avatar_tray_sector() {
 bool workspace_mount_at(unsigned step, bool right_hand) {
   if (!right_hand) return (node_navigation_fixture() && step == 35) || (uv_handoff_fixture() && step == 34) ||
       (cut_owner_recovery_fixture() && step == 54) || (bake_tray_fixture() && step == 49) ||
-      (skin_cleanup_fixture() && step == 44);
+      (skin_cleanup_fixture() && step == 44) || (rig_fit_tray_fixture() && step == 49);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
@@ -362,7 +362,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
 bool workspace_right_pointer() {
   return (node_navigation_fixture() && frame >= 35 && frame < 48) || (uv_handoff_fixture() && frame >= 34) ||
       (cut_owner_recovery_fixture() && frame >= 54) || (bake_tray_fixture() && frame >= 49) ||
-      (skin_cleanup_fixture() && frame >= 44);
+      (skin_cleanup_fixture() && frame >= 44) || (rig_fit_tray_fixture() && frame >= 49);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (paint_tools_fixture() && frame >= 74 && frame <= 77)
@@ -856,8 +856,9 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 19: case 26: return {{.435f, .075f}}; // Options and back to landmarks
     case 22: case 23: return {{.50f, .496f}};  // Select Bind weights
     case 29: return {{.623f, .820f}};          // Arm tracked placement
-    case 38: return {{.50f, .927f}};           // Fit and bind
-    case 52: return {{.74f, .775f}};           // Save accepted result
+    case 38: case 39: case 40: case 41: return {{.50f, .927f}}; // Hold and release Fit and bind
+    case 44: return {{.895f, .075f}};          // Close the accepted worker's tray
+    case 54: return {{.74f, .775f}};           // Save accepted result on the other hand
     case 57: return {{.50f, .927f}};           // Rig joints
     default: return {};
     }
@@ -1793,14 +1794,14 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     return backing;
   };
   if ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() || bake_tray_fixture() ||
-       skin_tray_fixture() || skin_cleanup_fixture() || layer_detail_fixture() || shape_weight_fixture() ||
+       skin_tray_fixture() || skin_cleanup_fixture() || rig_fit_tray_fixture() || layer_detail_fixture() || shape_weight_fixture() ||
        material_membership_fixture() || material_grid_fixture() || uv_handoff_fixture() || mounted_projection_fixture() || node_actions_fixture() ||
        sculpt_tools_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
       const auto center = (uv_handoff_fixture() && frame >= 34) ||
           (cut_owner_recovery_fixture() && frame >= 54) || (bake_tray_fixture() && frame >= 49) ||
-          (skin_cleanup_fixture() && frame >= 44) ? -.15f : .15f;
+          (skin_cleanup_fixture() && frame >= 44) || (rig_fit_tray_fixture() && frame >= 49) ? -.15f : .15f;
       const int cx = int(std::lround(s->width * .5f * (1 + (center + .032f + (u - .5f) * .402f) / perspective)));
       const int cy = int(std::lround(s->height * .5f * (1 + (1.52f - 1.6f + (.5f - v) * .402f) / perspective)));
       unsigned label = 0;
@@ -1844,6 +1845,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     if (((skin_tray_fixture() && frame == 45) || (skin_cleanup_fixture() && frame == 59)) &&
         tray_label_visible(.864f, .82f) && tray_label_visible(.645f, .075f))
       report["skin_tray_result_ready"] = true;
+    if (rig_fit_tray_fixture() && frame == 52 && tray_label_visible(.74f, .775f) && tray_label_visible(.50f, .927f))
+      report["rig_fit_tray_result_ready"] = true;
     // The Functions route reveals Scene nodes and Save project after Apply.
     // Wait with the trigger released before aiming at the result's Save tile.
     if (remesh_tray_fixture() && !node_remesh_fixture() && frame == 57 &&
@@ -1991,7 +1994,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 43 || frame == 48 || frame == 59 || frame == 67
       : rig_fit_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 31 ||
-        frame == 45 || frame == 59
+        frame == 37 || frame == 40 || frame == 46 || frame == 52 || frame == 59
       : files_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 32 ||
         frame == 45 || frame == 50 || frame == 54 || frame == 61 || frame == 65 || frame == 71 || frame == 78
@@ -2273,7 +2276,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
                                     frame == 202 || frame == 218 || frame == 232 || frame == 242)) ||
         (node_batch_actions_fixture() && (frame == 25 || frame == 53 || frame == 62)) ||
         (bake_tray_fixture() && (frame == 24 || frame == 37 || frame == 40 || frame == 52)) ||
-        (skin_tray_fixture() && (frame == 31 || frame == 34));
+        (skin_tray_fixture() && (frame == 31 || frame == 34)) ||
+        (rig_fit_tray_fixture() && (frame == 37 || frame == 40));
     if (capture_nodes || capture_tools) {
       if (const auto *path = getenv("DOME_XR_FIXTURE_REPORT")) {
         std::ofstream capture(std::string(path) + (capture_nodes ? ".nodes-" : ".tools-") +
@@ -2534,7 +2538,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
                                     layer_detail_fixture() || shape_weight_fixture() || node_actions_fixture()) && frame >= 84) ||
                                   ((material_membership_fixture() || material_grid_fixture() || uv_handoff_fixture() ||
                                     sculpt_tools_fixture() || bake_tray_fixture() ||
-                                    skin_tray_fixture() || skin_cleanup_fixture()) && frame >= 72) ||
+                                    skin_tray_fixture() || skin_cleanup_fixture() || rig_fit_tray_fixture()) && frame >= 72) ||
                                   (mounted_projection_fixture() && frame >= 88);
   if ((menu_complete || voxel_complete || scene_complete || uv_complete || retopo_complete || workspace_complete) && menu_completion_event < 2) {
     auto e = reinterpret_cast<XrEventDataSessionStateChanged *>(out);
@@ -2659,14 +2663,15 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   }
   if (creator_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
       material_membership_fixture() || mounted_projection_fixture() || joint_nodes_fixture() || shape_nodes_fixture() ||
-      skin_cleanup_fixture()) {
+      skin_cleanup_fixture() || rig_fit_tray_fixture()) {
     const auto *project = getenv("DOME_XR_FIXTURE_ORDERED_PROJECT");
     if (!project) return XR_ERROR_RUNTIME_FAILURE;
     std::error_code file_error;
     static const auto original = std::filesystem::last_write_time(project, file_error);
     if (original == std::filesystem::file_time_type::min()) return XR_ERROR_RUNTIME_FAILURE;
     if (frame == (shape_nodes_fixture() ? 45 : creator_tray_fixture() ? 60 : cut_tray_fixture() || layer_detail_fixture() ? 79 :
-                  node_remesh_fixture() ? 80 : material_membership_fixture() ? 61 : mounted_projection_fixture() ? 83 : 62)) {
+                  node_remesh_fixture() ? 80 : material_membership_fixture() ? 61 : mounted_projection_fixture() ? 83 :
+                  rig_fit_tray_fixture() ? 56 : 62)) {
       // The file worker observes the accepted result independently of frame
       // delivery. Its ordered save acknowledges when the result can be opened.
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
@@ -2678,6 +2683,7 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       const bool ready = !file_error && saved > original;
       report[shape_nodes_fixture() ? "shape_brush_tray_save_ready" :
              skin_cleanup_fixture() ? "skin_cleanup_save_ready" :
+             rig_fit_tray_fixture() ? "rig_fit_tray_save_ready" :
              joint_nodes_fixture() ? "weight_tray_save_ready" :
              mounted_projection_fixture() ? "mounted_projection_save_ready" :
              material_membership_fixture() ? "material_membership_save_ready" :
@@ -2739,6 +2745,7 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   const bool wait_bake_tray = bake_tray_fixture() && frame == 54 && !report.value("bake_tray_remounted", false);
   const bool wait_skin_tray = ((skin_tray_fixture() && frame == 45) || (skin_cleanup_fixture() && frame == 59)) &&
       !report.value("skin_tray_result_ready", false);
+  const bool wait_fit_tray = rig_fit_tray_fixture() && frame == 52 && !report.value("rig_fit_tray_result_ready", false);
   if (getenv("DOME_XR_FIXTURE_UV") && frame == 13 && !uv_atlas_ready) {
     report["uv_atlas_wait_frames"] = ++uv_atlas_wait;
     if (uv_atlas_wait >= 750) {
@@ -2784,16 +2791,18 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
-  } else if (wait_retopo_tray || wait_cut_tray || wait_bake_tray || wait_skin_tray || wait_layer_detail ||
+  } else if (wait_retopo_tray || wait_cut_tray || wait_bake_tray || wait_skin_tray || wait_fit_tray || wait_layer_detail ||
              wait_material_membership || wait_mounted_projection) {
     count(wait_mounted_projection ? "mounted_projection_wait_frames" :
           wait_material_membership ? "material_membership_wait_frames" :
           wait_layer_detail ? "layer_detail_wait_frames" : wait_cut_tray ? "cut_tray_wait_frames" :
-          wait_bake_tray ? "bake_tray_wait_frames" : wait_skin_tray ? "skin_tray_wait_frames" : "retopo_tray_wait_frames");
+          wait_bake_tray ? "bake_tray_wait_frames" : wait_skin_tray ? "skin_tray_wait_frames" :
+          wait_fit_tray ? "rig_fit_tray_wait_frames" : "retopo_tray_wait_frames");
     report[wait_mounted_projection ? "mounted_projection_waiting_for" :
            wait_material_membership ? "material_membership_waiting_for" :
            wait_layer_detail ? "layer_detail_waiting_for" : wait_cut_tray ? "cut_tray_waiting_for" :
-           wait_bake_tray ? "bake_tray_waiting_for" : wait_skin_tray ? "skin_tray_waiting_for" : "retopo_tray_waiting_for"] = frame;
+           wait_bake_tray ? "bake_tray_waiting_for" : wait_skin_tray ? "skin_tray_waiting_for" :
+           wait_fit_tray ? "rig_fit_tray_waiting_for" : "retopo_tray_waiting_for"] = frame;
     if (++retopo_tray_wait >= 480) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
@@ -3176,7 +3185,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
                                            frame == 44 || frame == 49 || frame == 56)) ||
         (skin_tray_fixture() && (frame == 26 || frame == 35)) ||
         (skin_cleanup_fixture() && (frame == 30 || frame == 37)) ||
-        (rig_fit_tray_fixture() && frame == 23) ||
+        (rig_fit_tray_fixture() && (frame == 23 || frame == 41)) ||
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
         (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||
         (expression_tray_fixture() && (frame == 33 || frame == 49 || frame == 53 || frame == 65 || frame == 77 || frame == 81)) ||
@@ -3601,7 +3610,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       // Keep the idle Selection pointer outside both meshes' touch range.
       p->pose.position = node_navigation_fixture() || (uv_handoff_fixture() && frame >= 34) ||
           (cut_owner_recovery_fixture() && frame >= 54) || (bake_tray_fixture() && frame >= 49) ||
-          (skin_cleanup_fixture() && frame >= 44) ? XrVector3f{-.10f, 1.36f, -.53f}
+          (skin_cleanup_fixture() && frame >= 44) || (rig_fit_tray_fixture() && frame >= 49) ?
+          XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
       if ((projection_tray_fixture() || mounted_projection_fixture()) && s->action->name == "grip_pose") {
         if (frame >= 32 && frame <= 35) p->pose.position = {0, 1.48f, .65f};
