@@ -4998,6 +4998,13 @@ destination for an untitled project. History retains full state and branch
 browsing.
 [Nodes document controls evidence](validation/spatial-node-document-20261209.json)
 
+History provides direct access to the native project browser through
+**Projects**. Back keeps the current timeline or branch and the return to
+its originating object graph. Closing the browser and remounting gives the
+same return while the accepted content stays the same. A successful Open
+rebuilds Nodes from the loaded project on the same controller.
+[History Projects evidence](validation/spatial-history-projects-20261210.json)
+
 The layer, shape-key, joint and material graphs expose the same guarded
 document commands. History restores the appropriate active card and page in
 the current graph. When editing the active mesh, history that changes it

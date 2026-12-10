@@ -319,6 +319,8 @@ void mounted_projects(const std::filesystem::path &directory) {
   std::filesystem::current_path(root);
   Document doc;
   doc.open(source.filename());
+  doc.object_properties(doc.copy_scene().active().id, "Alternate edit", true, false, {}, {});
+  check(doc.undo(), "Return to the fork before creating the current edit");
   doc.object_properties(doc.copy_scene().active().id, "Current edit", true, false, {}, {});
   const auto original = doc.copy_scene().encode();
   Driver hand(doc);
@@ -330,10 +332,28 @@ void mounted_projects(const std::filesystem::path &directory) {
     hand.click(asset_source_tile(0));
     check(files().selection == project.filename().string(), "The second-page project is selected by name");
   };
-  hand.mount(); hand.click(tab(size_t(Page::Functions))); hand.click(function_files_tile); scanned();
-  hand.click(files_projects_tile); scanned();
-  check(files().mode == FileMode::Projects && files().folder == root.string() && files().rows[0].name == "Projects/",
-        "Projects reuses the bounded Files browser after opening a relative project path");
+  hand.mount(); hand.click(tab(size_t(Page::Nodes))); hand.click(layers_tab);
+  hand.click(tab(size_t(Page::History))); hand.click(history_branches_tab); hand.click(history_browse_tile(0));
+  const auto initial_history = state()->workspace->history;
+  const auto branch = initial_history.open_branch;
+  check(branch && initial_history.return_graph && initial_history.return_graph->page == Page::Layers,
+        "The alternate history branch retains its return to Layers");
+  const auto check_history = [&] {
+    const auto snapshot = state();
+    const auto &view = snapshot->workspace.value();
+    check(view.page == Page::History && view.history.open_branch == branch && view.history.return_graph &&
+          view.history.return_graph->page == Page::Layers && !snapshot->importing && doc.copy_scene().encode() == original,
+          "Leaving Projects restores the same branch and layer graph return without changing the scene");
+  };
+  const auto browse_projects = [&] {
+    hand.click(history_projects_tile); scanned();
+    check(state()->workspace->page == Page::Files && files().mode == FileMode::Projects &&
+          files().back == Page::History && files().folder == root.string() && files().rows[0].name == "Projects/",
+          "History Projects directly opens the native project list for the current project folder");
+  };
+  browse_projects(); hand.click(files_back_tile); check_history();
+  browse_projects(); hand.click(close_tab); hand.mount(); check_history();
+  browse_projects();
   hand.click(fit_apply_tile); scanned();
   check(files().pages == 2 && state()->importing->entries.size() == 7 &&
         state()->importing->entries.back().project.has_value(),
@@ -393,17 +413,33 @@ void mounted_projects(const std::filesystem::path &directory) {
         view.graph.selected == NodeKey{replacement.active().id, false},
         "Open hands off directly to the loaded object in fresh Nodes on the same controller");
   hand.send();
+  hand.click(tab(size_t(Page::Selection))); hand.click(selection_row_tile(1, false));
+  hand.click(tab(size_t(Page::Nodes)));
+  const auto before_move = doc.copy_scene().encode();
+  check(state()->workspace->page == Page::Nodes && state()->workspace->graph.selected == view.graph.selected &&
+        state()->selected_objects == std::vector<uint64_t>{replacement.active().id},
+        "Selection hands the chosen painted object to Nodes");
   hand.click(graph_control(XUp));
   const auto moved = doc.copy_scene();
   check(state()->can_undo && std::abs(moved.active().transform.position.x - replacement.active().transform.position.x - .05f) < 1e-6f,
         "Nodes moves the loaded project's active painted object");
-  hand.click(tab(size_t(Page::History))); hand.click(slot(2));
-  check(doc.copy_scene().encode() == replacement.encode() && !state()->dirty,
+  hand.click(tab(size_t(Page::History)));
+  check(state()->workspace->page == Page::History && state()->can_undo, "History opens with Undo available");
+  hand.click(history_node(0));
+  check(state()->can_redo && doc.copy_scene().encode() == before_move && !state()->dirty,
         "History restores the exact saved scene including its paint");
-  hand.click(tab(size_t(Page::Functions))); hand.click(slot(2));
-  wait([&] { return state()->message.starts_with("Saved "); });
-  check(Scene::load(project).encode() == replacement.encode() && Scene::load(source).encode() == original,
-        "Subsequent Save uses the adopted path and preserves the previous project");
+  hand.click(history_node(2));
+  hand.click(history_save_tile);
+  wait([&] { return !state()->dirty; });
+  check(Scene::load(project).encode() == moved.encode() && Scene::load(source).encode() == original,
+        "History Save writes the redone node edit and paint to the adopted path, preserving the previous project");
+  hand.click(history_projects_tile); scanned();
+  check(files().folder == project.parent_path().string(), "Projects opens in the adopted project's directory");
+  select();
+  hand.click(fit_apply_tile); hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && doc.wait_mesh() && state()->workspace->page == Page::Nodes && !state()->can_undo &&
+        state()->project_path == project && doc.copy_scene().encode() == moved.encode(),
+        "Reopening through History keeps the exact saved node edit and paint and starts fresh in Nodes");
   doc.open(source);
   check(doc.wait_mesh() && !state()->workspace && state()->project_path == source &&
         doc.copy_scene().encode() == original,

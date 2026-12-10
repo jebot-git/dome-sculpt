@@ -25,13 +25,21 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate passed 93 tray and node checks on Arc
-A770, including 46 hardware-rendered synthetic OpenXR cases. Arc A770 and
-UHD 770 replayed the same read-only Layers and Shape keys workflow through
-Selection, History and tray reopening. Both eyes showed the focused cards,
-and both GPUs saved a byte-identical copy of the input project.
+The latest oneAPI Release candidate opens **Projects** directly from
+History and restores the browsed timeline or branch on Back. All 93 tray
+and node checks passed on Arc A770, including 46 hardware-rendered synthetic
+OpenXR cases. Both Arc A770 and UHD 770 completed the Projects replay and
+saved byte-identical recovery archives. The native test moves a selected
+painted mesh, undoes and redoes the edit, saves in History, and reopens the
+exact archive through the new shortcut.
 Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/spatial-readonly-nodes-20261210.json)
+[Current Release evidence](validation/spatial-history-projects-20261210.json)
+
+The previous candidate passed 93 tray and node checks on Arc A770,
+including 46 hardware-rendered synthetic OpenXR cases. Both Intel GPUs
+showed the focused read-only layer and shape key in both eyes and saved a
+byte-identical copy of the input project.
+[Read-only node Release evidence](validation/spatial-readonly-nodes-20261210.json)
 
 The earlier oneAPI Release preflight passed 92 selected checks on Arc A770 across the
 initial run and the rerun after fixing the synthetic remesh timing. These
@@ -129,6 +137,12 @@ page or joint branch when that context is still valid. The return is
 available after closing and reopening History on either hand. Switching the
 editing object or restoring an archived branch clears it.
 [History return evidence](validation/spatial-history-graph-return-20261210.json)
+
+**Projects** opens the native project browser directly from History. Use
+**Back**, or close and remount the tray, to resume the same timeline or
+branch while the accepted project stays the same. Successful Open starts
+fresh in Nodes on the mounted controller.
+[History Projects evidence](validation/spatial-history-projects-20261210.json)
 
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.

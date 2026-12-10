@@ -444,10 +444,13 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (project_tray_fixture()) {
     switch (frame) {
-    case 12: case 83: return {{.308f, .22f}};  // Functions
-    case 16: case 86: return {{.82f, .95f}};          // Files
-    case 20: case 90: return {{.262f, .075f}};        // Projects
-    case 24: return {{.50f, .927f}};          // Open Projects folder
+    case 12: return {{.692f, .22f}};           // History
+    case 16: case 23: return {{.36f, .075f}};   // Projects directly from History
+    case 20: return {{.72f, .075f}};           // Back to History
+    case 83: return {{.308f, .22f}};           // Functions
+    case 86: return {{.82f, .95f}};            // Files
+    case 90: return {{.262f, .075f}};          // Projects
+    case 27: return {{.50f, .927f}};          // Open Projects folder
     case 30: return {{.82f, .929f}};          // Next page
     case 34: case 35: return {{.18f, .495f}};  // Select target
     case 39: case 40: return {{.50f, .927f}};  // Review open
@@ -1896,7 +1899,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 64 ||
         frame == 67 || frame == 71 || frame == 78
       : project_tray_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 31 ||
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 29 || frame == 31 ||
         frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 64 ||
         frame == 67 || frame == 71 || frame == 81 ||
         frame == 99 || frame == 101 || frame == 107 || frame == 121 ||
@@ -2178,7 +2181,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
         (detail_tray_fixture() && (frame == 23 || frame == 38 || frame == 81)) ||
         (recovery_tray_fixture() && (frame == 31 || frame == 41 || frame == 59)) ||
-        (project_tray_fixture() && (frame == 36 || frame == 41 || frame == 59)) ||
+        (project_tray_fixture() && (frame == 13 || frame == 22 || frame == 36 || frame == 41 || frame == 59)) ||
         (node_batch_actions_fixture() && (frame == 25 || frame == 53 || frame == 62)) ||
         (bake_tray_fixture() && (frame == 24 || frame == 37 || frame == 52));
     if (capture_nodes || capture_tools) {

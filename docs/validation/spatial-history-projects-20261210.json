@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-10",
+  "baseline": "830ae4dd5259316d09098d225c7b62658662b180",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "387eb6ff1136103ee19511bb8a38f943e3ff3f38d8d6c856426e8bfa41de1228",
+  "baseline_application_sha256": "7d69db7df54dcd09eda61683a09f3196d3afd3abb24ddc40a07eff20cfa0a533",
+  "synthetic_runtime_sha256": "5ee8c91961202c98245db18f44c7505f23fd406b0d0d82c4e5645c65621ce18c",
+  "native_helper_sha256": "fd9e9e68e4d04af5384dc14cd13c618af3811c2472ab60a8a0bfebc5de04f164",
+  "arc_a770_gpu_release": {
+    "passed": 93,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 46,
+    "elapsed_seconds": 339.37,
+    "scope": "Registered spatial tray and authoring tests, object selection and controller-mounted texture paint. The software OpenGL rendering reference is outside this run. The Projects replay saved the same archive in the suite and in the individual Arc A770 and UHD 770 replays."
+  },
+  "native": {
+    "test": "spatial-project-tray",
+    "uhd_770_checks_passed": 35,
+    "coverage": "Open Projects directly from an archived History branch with a return to Layers. Back and close/remount preserve the branch, scene and return to Layers. Check dirty-project and stale-file guards and cancellation during review and loading. Open a painted project, select its painted mesh, move it in Nodes, undo and redo in History, save and reopen the same project from Projects. The reopened scene matches the edited and painted scene byte for byte and opens in fresh Nodes on the mounted controller.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "device": "Intel UHD Graphics 770",
+      "instrumented_sources": ["src/document-workspace.cpp", "tests/document-recovery.cpp"],
+      "checks_passed": 35,
+      "executable_sha256": "5bc31f759ff73b416d050eef74e9b7f0db127157874906adda81f279ecc9163c",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "test": "spatial-project-tray-openxr",
+    "coverage": "Use Projects from History, Back to History, and Projects again. Navigate to the second page and open the painted target after cancelling the first review. Verify exact target paint and geometry after a node edit, Undo and Save, preserving the starting project. Use the existing Functions to Files route to create a clay project, add a mesh, then select and move the sphere, undo and redo, and Save recovery from History.",
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 210,
+      "stereo_submissions": 179,
+      "balanced_image_cycles": 358
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 210,
+      "stereo_submissions": 179,
+      "balanced_image_cycles": 358
+    },
+    "projects_tile": {
+      "frames_before_open_and_after_back": [13, 22],
+      "bright_pixels_by_eye": [93, 81],
+      "each_eye_projects_tile_byte_identical_before_and_after": true
+    },
+    "recovery_archive_sha256_both_gpus": "fd219b34a2e64469ffbda860a08ec461b6e4d95e075891f4d38c9c711931fcb9",
+    "baseline_uhd_770": "The same replay failed the assertion that the starting archive and its modification time stay unchanged. Without the direct Projects entry the replay left the starting project open and the Save reached that archive."
+  },
+  "remaining_validation": "Physical-headset stereo, tracking, legibility, reach and both-hand ergonomics."
+}

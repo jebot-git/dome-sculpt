@@ -820,6 +820,7 @@ inline bool tab_enabled(const View &view, Page page) {
 }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr Tile history_save_tile{.025f, .03f, .22f, .09f};
+inline constexpr Tile history_projects_tile{.26f, .03f, .20f, .09f};
 inline constexpr Tile history_return_tile{.31f, .277f, .38f, .056f};
 inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hit + 1,
                      texture_sets_tab_hit = projection_tab_hit + 1, layers_tab_hit = texture_sets_tab_hit + 1,
@@ -1353,7 +1354,8 @@ inline int hit(const View &view, float u, float v) {
       (page == Page::Joints && view.object_nodes.editable && joint_skin_tile.contains(u, v)))) return skin_entry_hit;
   if (view.fit.available && ((page == Page::Functions && function_fit_tile.contains(u, v)) ||
       (page == Page::Joints && view.object_nodes.editable && joint_fit_tile.contains(u, v)))) return fit_entry_hit;
-  if (view.files.available && page == Page::Functions && function_files_tile.contains(u, v)) return files_entry_hit;
+  if (view.files.available && ((page == Page::Functions && function_files_tile.contains(u, v)) ||
+      (page == Page::History && history_projects_tile.contains(u, v)))) return files_entry_hit;
   if (view.creator.available && page == Page::Functions && function_creator_tile.contains(u, v)) return creator_entry_hit;
   if ((page == Page::Functions && view.remesh.available && remesh_entry_tile.contains(u, v)) ||
       (page == Page::Nodes && view.graph.can_remesh && node_remesh_tile.contains(u, v))) return remesh_entry_hit;

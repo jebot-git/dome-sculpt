@@ -1072,8 +1072,9 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(history_save_tile, s.project_path.empty() ? "Save recovery" : "Save current",
              hovered(node_document_first + 2) || (view.document_press && view.document_press->control == 2),
              !view.document_enabled[2]);
+        if (view.files.available) tile(history_projects_tile, "Projects", hovered(files_entry_hit));
         const auto status = s.dirty ? "Current unsaved" : s.project_path.empty() ? "" : "Current saved";
-        text(236*unit_, 61*unit_, status, fg, 150*unit_);
+        text(86*unit_, 102*unit_, status, fg, 144*unit_);
       }
       if (history_switch)
         tile(history_branches_tab, history.show_branches && !history.open_branch ? "Timeline" : "Branches",
@@ -2390,7 +2391,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(history.press ? history.press->hit : -1) + ":" +
           std::to_string(history.branch_count) + ":" + std::to_string(history.show_branches) + ":" +
           std::to_string(history.open_branch) + ":" + std::to_string(history.branch_page) + ":" +
-          std::to_string(history.return_graph ? int(history.return_graph->page) : -1);
+          std::to_string(history.return_graph ? int(history.return_graph->page) : -1) + ":" +
+          std::to_string(view.files.available);
       const auto add_target = [&](const spatial_workspace::HistoryTarget &target) {
         for (const auto *name : {&target.object, &target.field, &target.layer, &target.joint})
           signature += ":" + std::to_string(name->size()) + ":" + *name;

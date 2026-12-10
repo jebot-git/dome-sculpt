@@ -150,7 +150,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
         assert destination.read_bytes() == copies[0].read_bytes() == trusted, 'The reviewed checkpoint must restore exactly'
     elif project_tray:
-        assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
+        assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original, (
+            'Opening the target from History must leave the starting project untouched')
         assert target.stat().st_mtime_ns > target_mtime, 'Save must use the opened project path'
         assert target.read_bytes() == trusted, 'The chosen project must reopen exactly'
         copies = list((config / 'state' / 'dome-sculpt').glob('Recovery-*.dsculpt'))
@@ -712,7 +713,7 @@ samples = {
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'layer-detail-tray': (6, 13, 18, 23, 38, 44, 60, 65, 69, 81),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
-    'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
+    'project-tray': (6, 13, 18, 22, 29, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
                      121, 138, 151, 156, 160, 166, 174, 180, 187, 194),
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
@@ -915,8 +916,13 @@ for eye in ('0', '1'):
         assert min(images[f][eye]['backing_pixels'] for f in ('55', '62')) > images['58'][eye]['backing_pixels']
         assert images['81'][eye]['hash'] == images['99'][eye]['hash'] != images['90'][eye]['hash']
     elif project_tray:
-        frames_to_compare = (6, 13, 18, 23, 26, 31, 36, 41, 59, 64, 67, 71, 81)
+        frames_to_compare = (6, 13, 18, 29, 31, 36, 41, 59, 64, 67, 71, 81)
         images = state['workspace_images']
+        projects_roi = (.27, .037, .45, .113)
+        before_back = list(panel_pixels(13, eye, *projects_roi))
+        assert sum(min(rgb) > 160 for rgb in before_back) > 30, 'History must show the Projects label'
+        assert before_back == list(panel_pixels(22, eye, *projects_roi)), 'Back must restore the History Projects tile'
+        assert images['18'][eye]['hash'] != images['22'][eye]['hash'], 'Projects must open a different panel'
         assert images['99'][eye]['hash'] == images['107'][eye]['hash'] != images['101'][eye]['hash']
         assert len({images[str(f)][eye]['hash'] for f in (59, 121, 138, 151, 156, 160, 166)}) == 7
         assert images['174'][eye]['hash'] == images['187'][eye]['hash'] != images['180'][eye]['hash']

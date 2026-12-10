@@ -107,7 +107,9 @@ Point at a paint state to check the destination
 object, field and layer before restoring it. Compare the key names on both
 sides of a shape-key duplication. Check that the joint named for a pose or
 weight stroke stays the same when the live joint changes. Return to Nodes
-and verify the restored card and selection. Reopen the saved project. Use
+and verify the restored card and selection. Switch to History and open
+**Projects**. Press **Back** and check that the same timeline or branch is visible.
+Open **Projects** again and reopen the saved project. Use
 the controller Undo and Redo buttons with Tools or Functions mounted after reparenting a
 node. Return to Nodes and check that its card follows the restored parent.
 Close the tray, undo or redo the same edit, then reopen Nodes on either hand.

@@ -74,8 +74,8 @@ spatial_workspace::Page browsing_page(const spatial_workspace::View &view) {
   switch (view.page) {
   case Page::NodeActions: case Page::AddSculpt: case Page::Avatar: return Page::Nodes;
   case Page::Expressions: return view.expressions.back == Page::Shapes ? Page::Shapes : Page::Nodes;
-  case Page::Files: return view.files.back == Page::Avatar ? Page::Nodes : Page::Functions;
-  case Page::Recovery: case Page::Creator: return Page::Functions;
+  case Page::Files: case Page::Recovery: return view.files.back == Page::Avatar ? Page::Nodes : view.files.back;
+  case Page::Creator: return Page::Functions;
   case Page::Remesh: return view.remesh.back;
   case Page::Bake: return view.bake.back;
   case Page::Skin: return view.skin.back;
@@ -1995,15 +1995,16 @@ void Document::dismiss_spatial_workspace_locked() {
   const auto &graph = view.graph;
   const auto &history = view.history;
   const auto &nodes = view.object_nodes;
+  const auto page = browsing_page(view);
   const TrayLocation location{
-    .page = browsing_page(view), .draft = view.draft, .generation = state_.generation,
+    .page = page, .draft = view.draft, .generation = state_.generation,
     .active_object = scene_.active().id, .content = content_, .node = graph.selected,
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
     .graph_page = graph.link ? graph.link->page : graph.page, .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
-    .history_return_graph = view.page == Page::History ? history.return_graph : std::nullopt,
+    .history_return_graph = page == Page::History ? history.return_graph : std::nullopt,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
@@ -3143,9 +3144,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = Page::RigFit;
     begin_rig_fit_locked();
   } else if (action == files_entry_hit) {
-    view->files = {};
+    const auto origin = view->page;
+    auto previous = std::exchange(view->files, {});
+    view->files.back = origin;
+    if (origin == Page::History) view->files.mode = FileMode::Projects;
     view->page = Page::Files;
-    browse_import_locked({}, true);
+    try { browse_import_locked({}, true); }
+    catch (...) {
+      // The browser's transaction may have restored the workspace in place.
+      state_.workspace->files = std::move(previous);
+      state_.workspace->page = origin;
+      throw;
+    }
   } else if (action == recovery_entry_hit) {
     view->recovery = {};
     view->page = Page::Recovery;
