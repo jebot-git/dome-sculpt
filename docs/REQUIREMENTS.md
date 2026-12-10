@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The mounted node actions retain the inspected object, group or selected
+batch across Close or focused tracking loss. An unfinished confirmation
+is discarded. Either controller can recover the same Delete, Ungroup or
+Duplicate worker's Cancel and Save when ready. When an edit completes
+with the tray closed, Nodes reveals the surviving or duplicated object
+or the former group's parent. History restores the exact hierarchy,
+selection and authored paint.
+[Node actions handoff evidence](validation/spatial-node-actions-handoff-20261210.json)
+
 **Add sculpt** keeps the chosen group or scene root when the tray closes or
 the holder loses grip tracking while focused. Either controller can reopen the
 same starter prompt or the same worker's Cancel and Save when ready buttons.

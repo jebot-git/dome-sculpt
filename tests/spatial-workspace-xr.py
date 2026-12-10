@@ -142,9 +142,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or detail_tray or material_membership or
-                        material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff or bake_tray or
+                        material_grid or shape_weight or node_actions or node_ungroup or sculpt_tools or uv_handoff or bake_tray or
                         skin_tray or skin_cleanup or rig_fit_tray) else frames
-    cancel_frame = 40 if rig_fit_tray else 37 if creator_tray else 30 if add_sculpt else 34 if skin_cleanup else 23 if selection_inspect else None
+    cancel_frame = 40 if rig_fit_tray else 37 if creator_tray else 30 if add_sculpt else 34 if skin_cleanup else 27 if node_ungroup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
         with (output / 'cancelled.log').open('w') as stream:
@@ -726,7 +726,7 @@ wait_frames = sum(state.get(key, 0) for key in (
     'cut_tray_wait_frames', 'bake_tray_wait_frames', 'layer_detail_wait_frames', 'detail_tray_wait_frames',
     'material_membership_wait_frames', 'material_grid_wait_frames',
     'shape_weight_wait_frames', 'uv_handoff_wait_frames', 'skin_tray_wait_frames', 'rig_fit_tray_wait_frames',
-    'node_delete_wait_frames', 'sculpt_mask_wait_frames'))
+    'node_edit_wait_frames', 'sculpt_mask_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '47', '50', '58'), True)
 physical_frames = frames + wait_frames
@@ -754,7 +754,9 @@ elif shape_weight:
     assert all(state[f'shape_weight_{step}'] for step in ('undo_ready', 'undone', 'redo_ready', 'redone'))
 elif node_actions:
     assert state.get('node_delete_review_preserved'), 'Off-target release must leave the Delete review mounted'
-    assert state['node_delete_published'] and state['node_delete_undone']
+    assert state['node_delete_published'] and state['node_delete_remounted'] and state['node_delete_undone']
+elif node_ungroup:
+    assert state['node_ungroup_published'] and state['node_ungroup_remounted']
 elif sculpt_tools:
     assert state.get('node_sculpt_shortcut_visible') and state.get('node_sculpt_tools_ready'), (
         'The Sculpt card shortcut must open the armed brush and its Save control')
@@ -805,8 +807,8 @@ samples = {
     'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 85, 90, 93, 99, 103),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'add-sculpt': (6, 13, 20, 25, 30, 41, 55, 59, 64, 67, 71),
-    'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 61, 67, 73),
-    'node-ungroup': (6, 13, 18, 22, 25, 30, 40, 44, 47, 52, 55),
+    'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 69, 74, 81),
+    'node-ungroup': (6, 13, 18, 22, 25, 30, 41, 44, 47, 52, 55),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66, 69, 75),
     'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
@@ -964,11 +966,15 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['53'][eye]['backing_pixels'] == images['57'][eye]['backing_pixels'], (
             'Releasing off confirmation must leave the Delete review mounted')
+        assert images['66'][eye]['backing_pixels'] == 0
+        assert images['57'][eye]['tray_center_offset'] > 65 and images['69'][eye]['tray_center_offset'] < -65
     elif node_ungroup:
         frames_to_compare = [frame for frame in samples if frame not in (30, 52)]
         images = state['workspace_images']
         assert images['25'][eye]['backing_pixels'] == images['30'][eye]['backing_pixels']
         assert images['44'][eye]['hash'] != images['47'][eye]['hash'] != images['52'][eye]['hash']
+        assert images['37'][eye]['backing_pixels'] == 0
+        assert images['30'][eye]['tray_center_offset'] > 65 and images['41'][eye]['tray_center_offset'] < -65
     elif shape_weight:
         frames_to_compare = (6, 13, 18, 20, 26, 34, 47, 57)
         images = state['workspace_images']

@@ -597,6 +597,10 @@ void Document::update_spatial_node_actions_locked() {
     return;
   }
   const auto source = spatial_workspace_source_locked();
+  const auto work = actions.work.lock();
+  const bool current_work = state_.asset_busy && work && work == asset_work_.load();
+  actions.busy = current_work && actions.source == source;
+  if (current_work && !actions.busy) actions.work.reset();
   if (actions.source != source && (actions.rename || actions.review)) {
     actions.rename.reset();
     actions.review.reset();
@@ -604,8 +608,6 @@ void Document::update_spatial_node_actions_locked() {
     actions.error = "Scene changed. Start the edit again.";
   }
   actions.source = source;
-  const auto work = actions.work.lock();
-  actions.busy = state_.asset_busy && work && work == asset_work_.load();
   const bool ready = spatial_workspace_ready_locked();
   const bool held_isolation = state_.isolate_held && state_.held_object;
   auto &enabled = actions.enabled;
@@ -657,6 +659,53 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
   if (return_to_nodes) view.page = Page::Nodes;
   if (view.graph.children_of != object.group) view.graph.children_of.reset();
   view.graph.page = object_node_page(scene_, object, view.graph.children_of);
+}
+
+void Document::finish_spatial_node_actions_locked(const std::shared_ptr<AssetWork> &work, const Scene &before,
+                                                 uint64_t authority) {
+  const auto edit = work->scene_edit;
+  if (edit != Edit::Ungroup && edit != Edit::DeleteObject && edit != Edit::DuplicateObject) return;
+  auto &view = state_.workspace;
+  auto &location = state_.workspace_location;
+  const bool mounted = view && view->page == Page::NodeActions && view->node_actions.work.lock() == work;
+  const bool parked = location && location->node_actions && location->generation == state_.generation &&
+      location->active_object == before.active().id && location->node_actions->source[3] == authority &&
+      location->node_actions->work.lock() == work;
+  if (!mounted && !parked) return;
+  const auto &active = scene_.active();
+  if (edit == Edit::Ungroup) {
+    const auto target = mounted ? view->node_actions.target : location->node_actions->target;
+    const auto parent = before.group(target.id).parent;
+    const auto scope = parent ? std::optional{parent} : std::nullopt;
+    if (mounted) {
+      focus_spatial_graph_node_locked({parent, true});
+      view->graph.children_of = scope;
+      view->graph.page = 0;
+      view->page = Page::Nodes;
+      state_.workspace_release = true;
+    }
+    if (parked) {
+      location->node = NodeKey{parent, true};
+      location->children_of = scope;
+      location->graph_page = 0;
+      location->graph_selecting = false;
+    }
+  } else {
+    if (mounted) {
+      finish_spatial_node_operation_locked(edit == Edit::DeleteObject);
+      if (edit == Edit::DeleteObject) state_.workspace_release = true;
+    }
+    if (parked) {
+      location->node = NodeKey{active.id, false};
+      if (location->children_of != active.group) location->children_of.reset();
+      location->graph_page = object_node_page(scene_, active, location->children_of);
+    }
+  }
+  if (parked) {
+    location->node_actions.reset();
+    location->active_object = active.id;
+    location->content = content_;
+  }
 }
 
 void Document::focus_spatial_history_result_locked(const Scene &before, bool branch_restore,

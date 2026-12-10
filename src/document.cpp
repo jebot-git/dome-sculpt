@@ -5176,22 +5176,8 @@ void Document::file_loop() {
           if (finishes_cut)
             finish_topology_tray_locked({spatial_workspace::Draft::Cut, job->cut_session}, job->object);
           state_.error.clear();state_.message=job->operation_label+" complete";
-          if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::NodeActions &&
-              job->work && view->node_actions.work.lock() == job->work) {
-            using namespace spatial_workspace;
-            if (job->work->scene_edit == Edit::Ungroup) {
-              const auto parent = transaction.before().group(view->node_actions.target.id).parent;
-              focus_spatial_graph_node_locked({parent, true});
-              if (parent) view->graph.children_of = parent;
-              view->graph.page = 0;
-              view->page = Page::Nodes;
-            } else {
-              const bool deleted = job->work->scene_edit == Edit::DeleteObject;
-              finish_spatial_node_operation_locked(deleted);
-              if (deleted) state_.workspace_release = true;
-            }
-          }
           if (job->work) {
+            finish_spatial_node_actions_locked(job->work, transaction.before(), job->edit_authority);
             finish_spatial_sculpt_creation_locked(job->work, job->object);
             finish_spatial_remesh_locked(job->work, job->object);
             finish_spatial_bake_locked(job->work);

@@ -1151,6 +1151,7 @@ private:
   void apply_spatial_remesh_locked();
   void finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
   void finish_spatial_sculpt_creation_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
+  void finish_spatial_node_actions_locked(const std::shared_ptr<AssetWork> &, const Scene &before, uint64_t authority);
   void update_spatial_procedural_locked();
   void apply_spatial_procedural_locked(ProceduralSculptOptions);
   void finish_spatial_procedural_locked(const std::shared_ptr<AssetWork> &, bool changed);

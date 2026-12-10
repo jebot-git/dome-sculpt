@@ -54,6 +54,13 @@ then confirm either starter on release. If work is pending, remount and
 choose **Save when ready**. Close again and remount after publication.
 Check that Nodes reveals the new sculpt inside the group. Undo and redo
 the creation from History, then reopen the saved project.
+On a test project, open **Manage node** and review **Delete**. Close during
+the confirmation press, remount on the other hand and verify the same
+node and cleared confirmation. Start Delete again, then remount during
+work. Try **Cancel work** after queueing Save and check the open file.
+Complete a retry and confirm that Nodes reveals the surviving object.
+Repeat with a selected batch and with **Ungroup** on a nested group. For
+Ungroup, verify the former parent's children and check Undo and Redo.
 Hold a Nodes editor shortcut, check its outline and release away from it.
 Repeat with tracking loss during the press. Verify that only a release over
 the same button opens the editor for the captured mesh.

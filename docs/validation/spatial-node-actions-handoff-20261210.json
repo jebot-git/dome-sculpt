@@ -1,0 +1,167 @@
+{
+  "date": "2026-12-10",
+  "baseline": "9b1ed39eb991e76e0b02bb94cf3c94b365b2f40d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "03f760b7c43b66ff1234bae36cd5a1604b5a95adbb92e12a72280137f289d090",
+  "synthetic_runtime_sha256": "5a65cfa75ab39b24aae8f38d8f528e042be074b781a2218d6184485328d2611d",
+  "native_helper_sha256": "39a12e1bc325edde38c1afdf60acfad1369e339fddac42facf6d5efc4c33f34c",
+  "arc_a770_gpu_release": {
+    "passed": 140,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 54,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-node-actions-openxr",
+      "spatial-node-ungroup-openxr",
+      "spatial-node-batch-actions-openxr"
+    ],
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": {
+      "node-actions": 30,
+      "node-ungroup": 24,
+      "node-batch-actions": 21
+    },
+    "consecutive_passing_repetitions": {
+      "node-actions": 20,
+      "node-ungroup": 20,
+      "node-batch-actions": 20
+    },
+    "scope": "Clear an unconfirmed Delete on remount. Transfer the running single and batch Delete, Duplicate and Ungroup workers. Reject a returning held trigger and retire dependent project saves. Finish accepted work while closed, reveal the surviving or promoted nodes and preserve exact hierarchy, selected IDs, affine placement and authored paint through History and native save."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "node-actions": 30,
+      "node-ungroup": 24,
+      "node-batch-actions": 21
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp"
+    ],
+    "executable_sha256": "0c9361ab15e8002d42014020cd6b3dffd33c81e6f317ddf690cd50a77f7befa7",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_node_edit_replays": {
+    "node-actions": {
+      "arc_a770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "releases": 142,
+        "eyes": {
+          "0": {
+            "tray_center_offsets": [
+              189.11103729083817,
+              -127.07194701628708
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 44332
+          },
+          "1": {
+            "tray_center_offsets": [
+              120.21251292167332,
+              -195.36971721461126
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 33168
+          }
+        },
+        "saved_sha256": "17859ed7d5a90c0d57d71f430a2a170fc379c58a50eb07ac93c82f091252afee"
+      },
+      "uhd_770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "releases": 142,
+        "eyes": {
+          "0": {
+            "tray_center_offsets": [
+              189.11103729083817,
+              -127.07194701628708
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 44332
+          },
+          "1": {
+            "tray_center_offsets": [
+              120.21251292167332,
+              -195.36971721461126
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 33168
+          }
+        },
+        "saved_sha256": "17859ed7d5a90c0d57d71f430a2a170fc379c58a50eb07ac93c82f091252afee"
+      }
+    },
+    "node-ungroup": {
+      "arc_a770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 61,
+        "acquires": 122,
+        "releases": 122,
+        "eyes": {
+          "0": {
+            "tray_center_offsets": [
+              189.06407090069723,
+              -142.89292483448008
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 42237
+          },
+          "1": {
+            "tray_center_offsets": [
+              120.19177575061464,
+              -211.2127085441478
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 31430
+          }
+        },
+        "saved_sha256": "bf75c4e34b78815289e1b8cd1172f4b2143385a00b2fbf15b2e6cb83601dceb4",
+        "unconfirmed_project_sha256": "3a6711f2a4b0a422fcf8728af455b7409870faa46dc991d10d987d274a6ef9be"
+      },
+      "uhd_770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 61,
+        "acquires": 122,
+        "releases": 122,
+        "eyes": {
+          "0": {
+            "tray_center_offsets": [
+              189.06407090069723,
+              -142.89292483448008
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 42237
+          },
+          "1": {
+            "tray_center_offsets": [
+              120.19177575061464,
+              -211.2127085441478
+            ],
+            "closed_tray_pixels": 0,
+            "remounted_backing_pixels": 31430
+          }
+        },
+        "saved_sha256": "bf75c4e34b78815289e1b8cd1172f4b2143385a00b2fbf15b2e6cb83601dceb4",
+        "unconfirmed_project_sha256": "3a6711f2a4b0a422fcf8728af455b7409870faa46dc991d10d987d274a6ef9be"
+      }
+    },
+    "scope": "Both eyes show the tray closed and remounted on the opposite hand after each accepted edit. Delete is undone and the renamed painted object is restored. Ungroup preserves the promoted subtree and card layout after Undo and Redo. A run ending on an unconfirmed Ungroup preserves the exact input file. Both GPUs write identical projects."
+  },
+  "physical_headset": "Pending"
+}

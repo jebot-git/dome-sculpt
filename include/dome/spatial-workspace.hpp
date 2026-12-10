@@ -664,6 +664,13 @@ struct NodeActions {
   bool available = false, visible = true, locked = false;
 };
 
+struct NodeActionsLocation {
+  NodeKey target;
+  std::vector<uint64_t> selection;
+  std::array<uint64_t, 4> source;
+  std::weak_ptr<const AssetWork> work;
+};
+
 struct SculptCreation {
   struct Press { size_t pointer; int hit; };
   std::array<uint64_t, 4> source{};
@@ -812,6 +819,7 @@ struct TrayLocation {
   std::optional<CreatorTray> creator;
   std::optional<AvatarLocation> avatar;
   std::optional<SculptCreation> sculpt_creation;
+  std::optional<NodeActionsLocation> node_actions;
 };
 
 struct Resume {

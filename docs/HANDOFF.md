@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Manage node keeps the inspected target or selected batch across Close and
+focused tracking loss. The remounted tray clears unfinished confirmation
+and recovers the same pending Delete, Duplicate or Ungroup controls.
+When work finishes while closed, Nodes reveals the surviving or copied
+object, or the children of the former group's parent. Undo and Redo
+preserve the exact hierarchy, selected objects, affine placement and paint.
+The GPU Release passed 140 selected Arc A770 tests, including 54
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved
+byte-identical Delete and Ungroup replay projects. All 75 native checks
+passed under scoped host sanitizers, and each of the three native cases
+passed 20 consecutive runs.
+[Node actions handoff evidence](validation/spatial-node-actions-handoff-20261210.json)
+
 Add Sculpt retains its group destination across Close and focused tracking
 loss. Either controller can recover the same worker's Cancel and Save when
 ready. If creation completes with the tray closed, remounting opens the

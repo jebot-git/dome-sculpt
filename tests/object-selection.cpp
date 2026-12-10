@@ -30,7 +30,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid };
+enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -71,6 +71,19 @@ struct Controller {
  void point(size_t hand,Vec3 local,bool near){auto canvas=d.frame().state->canvas;auto p=ob::transform(canvas,{local.x,local.y,local.z});auto &h=f.hands[hand].tracked;h.grip={p+ob::rotate(canvas.orientation,{0,0,near?.02f:.6f}),canvas.orientation,1};h.aim=h.grip;}
  void click(size_t hand,bool additive=false){f.hands[hand].tracked.squeeze=additive?1:0;f.hands[hand].tracked.trigger=0;send();f.hands[hand].tracked.trigger=1;send();f.hands[hand].tracked.trigger=0;send();f.hands[hand].tracked.squeeze=0;}
  void panel(float u,float v,size_t hand=1){auto p=d.frame().state->hierarchy_panel;f.hands[hand].tracked.grip={ob::transform(p,{(u-.5f)*.6f,(.5f-v)*.6f,.4f}),p.orientation,1};f.hands[hand].tracked.aim=f.hands[hand].tracked.grip;}
+ void mount(size_t owner) {
+   auto &holder = f.hands[owner];
+   send();
+   holder.tracked.squeeze = 1; send();
+   holder.joystick = true; send();
+   holder.joystick = false; holder.tracked.squeeze = 0; send();
+ }
+ void aim_tray(size_t hand, spatial_workspace::Tile tile) {
+   const auto panel = d.frame().state->workspace->panel;
+   const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
+   f.hands[hand].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                               panel.orientation, 1};
+ }
 };
 
 void workspace(const std::filesystem::path &directory) {
@@ -2680,13 +2693,10 @@ void spatial_node_actions(const std::filesystem::path &directory) {
  check(doc.wait_mesh(), "A project with a painted panel and locked reference opens");
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
- const auto aim = [&](Tile tile) {
-   const auto panel = view().panel;
-   const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
-                                 panel.orientation, 1};
- };
- const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ size_t pointing = 1;
+ const auto mount = [&](size_t owner) { input.mount(owner); pointing = 1 - owner; };
+ const auto aim = [&](Tile tile) { input.aim_tray(pointing, tile); };
+ const auto click = [&](Tile tile) { aim(tile); input.click(pointing); };
  const auto card = [&](NodeKey key) {
    auto graph = view().graph;
    const auto found = std::ranges::find(graph.nodes, key, &Node::key);
@@ -2700,10 +2710,7 @@ void spatial_node_actions(const std::filesystem::path &directory) {
           spatial_text_top + (index / spatial_text_columns) * spatial_text_cell_h,
           spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap});
  };
- auto &driver = input.f.hands[0];
- driver.tracked.squeeze = 1; input.send();
- driver.joystick = true; input.send();
- driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ mount(0);
  click(tab(4));
  click(node_actions_entry_tile);
  check(view().page == Page::NodeActions && view().node_actions.locked &&
@@ -2772,7 +2779,10 @@ void spatial_node_actions(const std::filesystem::path &directory) {
  doc.select_objects(pair, ObjectSelection::Replace);
  action(NodeAction::Delete);
  auto &pointer = input.f.hands[1].tracked;
- const auto press_confirm = [&] { aim(node_actions_confirm_tile); input.send(); pointer.trigger = 1; input.send(); };
+ const auto press_confirm = [&] {
+   aim(node_actions_confirm_tile); input.send();
+   input.f.hands[pointing].tracked.trigger = 1; input.send();
+ };
  press_confirm();
  check(view().node_actions.confirm_pointer && !doc.frame().state->asset_busy && doc.copy_scene().encode() == copied.encode(),
        "Pressing confirmation leaves the named copy and its selection intact");
@@ -2785,25 +2795,54 @@ void spatial_node_actions(const std::filesystem::path &directory) {
  check(!view().node_actions.review && doc.copy_scene().encode() == copied.encode(),
        "Losing the review controller leaves the scene exact");
  action(NodeAction::Delete);
+ press_confirm();
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; pointer.trigger = 0; input.send();
+ mount(1);
+ check(view().owner == 1 && view().page == Page::NodeActions && view().node_actions.target == NodeKey{copy, false} &&
+       !view().node_actions.review && !view().node_actions.confirm_pointer && doc.copy_scene().encode() == copied.encode(),
+       "Remount preserves the inspected copy and clears its unconfirmed Delete");
+ action(NodeAction::Delete);
+ const auto dependent = directory / (new_recovery_id() + "-cancelled-node-delete.dsculpt");
+ std::future<void> rejected_save;
  {
    HoldAuthoringWorker hold(AuthoringWork::DeleteObjects);
    click(node_actions_confirm_tile); hold.wait_for_worker();
    check(view().node_actions.busy && doc.frame().state->can_save_after_asset &&
          doc.copy_scene().encode() == copied.encode(), "The worker erases only its detached scene while preparing Delete");
+   const auto work = view().node_actions.work.lock();
    click(asset_tray_save_tile);
+   rejected_save = doc.save_async(dependent);
+   pointer.trigger = 1; pointer.valid = false; input.send();
+   check(!doc.frame().state->workspace && doc.frame().state->asset_busy, "Losing the holder leaves Delete running");
+   mount(0);
+   check(view().owner == 0 && view().page == Page::NodeActions && view().node_actions.target == NodeKey{copy, false} &&
+         view().node_actions.work.lock() == work && view().node_actions.busy,
+         "The tracked controller mounts the same Delete, with the original copy as its target");
+   aim(asset_tray_cancel_tile); pointer.valid = true; input.send();
+   check(!doc.asset_status().cancelling, "A held trigger on the returning controller cannot cancel Delete");
+   pointer.trigger = 0; input.send();
    click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "A fresh press reaches Cancel on the remounted worker");
  }
- check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == copied.encode(),
-       "Cancel preserves the accepted scene after removal from the worker draft");
+ check(rejects([&] { rejected_save.get(); }) && doc.wait_asset() && doc.frame().state->error.empty() &&
+       doc.copy_scene().encode() == copied.encode() && !std::filesystem::exists(dependent),
+       "Cancel leaves the live scene exact and rejects dependent saves after removal from the worker draft");
  action(NodeAction::Delete);
  {
    HoldAuthoringWorker hold(AuthoringWork::DeleteObjects);
    click(node_actions_confirm_tile); hold.wait_for_worker();
    check(Scene::load(project).encode() == original.encode(), "Cancellation also skips its queued Save");
+   const auto work = view().node_actions.work.lock();
+   click(close_tab); mount(1);
+   check(view().owner == 1 && view().node_actions.busy && view().node_actions.work.lock() == work,
+         "After an explicit Close the other hand can recover the same Delete");
    click(asset_tray_save_tile);
+   click(close_tab);
  }
- check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
-       "Released confirmation completes through the native worker");
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() && !doc.frame().state->workspace,
+       "The released Delete completes while the tray is closed");
+ mount(0);
  check(view().page == Page::Nodes && view().previous_edit == Edit::DeleteObject &&
        doc.copy_scene().objects().size() == 2 && doc.copy_scene().active().id == painted &&
        doc.frame().state->selected_objects == std::vector<uint64_t>{painted},
@@ -2856,17 +2895,12 @@ void spatial_node_ungroup(const std::filesystem::path &directory) {
  doc.select_objects(selection, ObjectSelection::Replace);
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
- const auto aim = [&](Tile tile) {
-   const auto panel = view().panel;
-   const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
- };
- const auto click = [&](Tile tile) { aim(tile); input.click(1); };
- auto &driver = input.f.hands[0];
+ size_t pointing = 1;
+ const auto mount = [&](size_t owner) { input.mount(owner); pointing = 1 - owner; };
+ const auto aim = [&](Tile tile) { input.aim_tray(pointing, tile); };
+ const auto click = [&](Tile tile) { aim(tile); input.click(pointing); };
  auto &pointer = input.f.hands[1].tracked;
- driver.tracked.squeeze = 1; input.send();
- driver.joystick = true; input.send();
- driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ mount(0);
  click(tab(size_t(Page::Nodes)));
  const auto graph = view().graph;
  const auto target = std::ranges::find(graph.nodes, NodeKey{group, true}, &Node::key);
@@ -2904,6 +2938,11 @@ void spatial_node_ungroup(const std::filesystem::path &directory) {
    click(node_actions_confirm_tile); hold.wait_for_worker();
    check(view().node_actions.busy && doc.frame().state->can_save_after_asset &&
          doc.copy_scene().encode() == before.encode(), "The detached ungroup prepares while the live hierarchy stays intact");
+   const auto work = view().node_actions.work.lock();
+   click(close_tab); mount(1);
+   check(view().owner == 1 && view().node_actions.busy && view().node_actions.work.lock() == work &&
+         view().node_actions.target == NodeKey{group, true} && view().node_actions.destination == "Assembly",
+         "The other hand reopens the exact Ungroup and its destination");
    click(asset_tray_cancel_tile);
  }
  check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == before.encode(),
@@ -2914,8 +2953,11 @@ void spatial_node_ungroup(const std::filesystem::path &directory) {
    click(node_actions_confirm_tile); hold.wait_for_worker();
    click(asset_tray_save_tile);
    check(Scene::load(project).encode() == original.encode(), "Save waits for the accepted group edit");
+   click(close_tab);
  }
- check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The worker accepts Ungroup");
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() && !doc.frame().state->workspace,
+       "Ungroup completes while the tray is closed");
+ mount(0);
  const auto after = doc.copy_scene();
  check(after.groups().size() == 2 && after.group(subgroup).parent == parent && after.object(painted).group == subgroup &&
        after.object(directly_grouped).group == parent && after.active().id == painted,
@@ -2928,7 +2970,8 @@ void spatial_node_ungroup(const std::filesystem::path &directory) {
    check(object.node_position == prior.node_position &&
          (!object.painted || object.painted->encode() == prior.painted->encode()), "Ungroup preserves the card layout and exact paint");
  }
- check(view().page == Page::Nodes && view().graph.children_of == parent && view().previous_edit == Edit::Ungroup &&
+ check(view().page == Page::Nodes && view().graph.children_of == parent && view().graph.selected == NodeKey{parent, true} &&
+       view().previous_edit == Edit::Ungroup &&
        doc.frame().state->selected_objects == selection, "The tray opens the former parent's children and keeps the selected meshes");
  doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == after.encode(), "Ordered Save writes the exact promoted subtree");
@@ -6134,12 +6177,11 @@ void spatial_batch_node_actions(const std::filesystem::path &directory) {
  check(doc.wait_mesh(), "The mixed-affine batch fixture opens");
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
+ size_t pointing = 1;
+ const auto mount = [&](size_t owner) { input.mount(owner); pointing = 1 - owner; };
  const auto click = [&](Tile box) {
-   const auto panel = view().panel;
-   const auto u = box.x + box.width / 2, v = box.y + box.height / 2;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
-                                 panel.orientation, 1};
-   input.click(1);
+   input.aim_tray(pointing, box);
+   input.click(pointing);
  };
  const auto choose = [&](NodeAction kind) {
    const auto at = std::ranges::find(batch_node_actions, kind);
@@ -6147,10 +6189,7 @@ void spatial_batch_node_actions(const std::filesystem::path &directory) {
  };
  const auto selected = [&] { return doc.frame().state->selected_objects; };
  const auto ready = [&](NodeAction kind) { return view().node_actions.enabled[size_t(kind)]; };
- auto &driver = input.f.hands[0];
- driver.tracked.squeeze = 1; input.send();
- driver.joystick = true; input.send();
- driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ mount(0);
  click(tab(size_t(Page::Nodes)));
  click(graph_control(SelectObjects));
  const std::vector<uint64_t> pair{first, second};
@@ -6194,13 +6233,23 @@ void spatial_batch_node_actions(const std::filesystem::path &directory) {
  check(before_show.object(first).painted->encode() == source.object(first).painted->encode(),
        "Batch visibility and lock edits preserve the authored paint");
  click(node_actions_entry_tile);
- choose(NodeAction::Duplicate);
- check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
-       "The duplicate worker publishes both copies successfully");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::DuplicateObjects);
+   choose(NodeAction::Duplicate); hold.wait_for_worker();
+   const auto work = view().node_actions.work.lock();
+   click(close_tab); mount(1);
+   check(view().owner == 1 && view().node_actions.busy && view().node_actions.work.lock() == work &&
+         view().node_actions.selection == pair && doc.copy_scene().encode() == source.encode(),
+         "Remount preserves both source objects and the same Duplicate worker");
+   click(close_tab);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() && !doc.frame().state->workspace,
+       "The duplicate worker publishes both copies with the tray closed");
+ mount(0);
  const auto copied = doc.copy_scene();
  const auto copies = selected();
  check(copies.size() == 2 && copies[0] != first && copies[1] != second && copied.objects().size() == 6 &&
-       copied.active().id == copies[1] && view().node_actions.selection == copies &&
+       copied.active().id == copies[1] && view().page == Page::Nodes && view().graph.selected == NodeKey{copies[1], false} &&
        view().previous_edit == Edit::DuplicateObject,
        "The copied set receives shared selection, active focus and one Duplicate entry");
  const auto offset = affine_similarity({{.6f, 0, 0}, {}, 1});
@@ -6214,14 +6263,30 @@ void spatial_batch_node_actions(const std::filesystem::path &directory) {
          std::ranges::equal(expected.matrix(), actual.matrix(), [](double a, double b) { return std::abs(a-b) < 2e-5; }),
          "A duplicate preserves its paint, group, world basis and shared offset");
  }
+ click(node_actions_entry_tile);
+ check(view().node_actions.selection == copies, "The reopened management actions use the copied batch");
  choose(NodeAction::Delete);
- click(node_actions_confirm_tile);
- check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
-       "Confirmed Delete completes through the file worker");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::DeleteObjects);
+   click(node_actions_confirm_tile); hold.wait_for_worker();
+   const auto work = view().node_actions.work.lock();
+   click(close_tab); mount(1);
+   check(view().owner == 1 && view().node_actions.busy && view().node_actions.work.lock() == work &&
+         view().node_actions.selection == copies && selected() == copies,
+         "Remount preserves the exact batch and its Delete worker");
+   click(asset_tray_save_tile);
+   click(close_tab);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() && !doc.frame().state->workspace,
+       "Batch Delete completes through the file worker with the tray closed");
+ mount(0);
  const auto deleted = doc.copy_scene();
  check(deleted.objects().size() == 4 && selected() == std::vector<uint64_t>{first} &&
-       deleted.active().id == first && view().page == Page::Nodes && view().previous_edit == Edit::DeleteObject,
+       deleted.active().id == first && view().page == Page::Nodes && view().graph.selected == NodeKey{first, false} &&
+       view().previous_edit == Edit::DeleteObject,
        "Delete removes both copies and returns to a surviving active node");
+ doc.save_async(directory / "ordered-batch-delete.dsculpt").get();
+ check(Scene::load(project).encode() == deleted.encode(), "The remounted Save persists the accepted batch Delete");
  check(doc.undo() && selected() == copies && doc.copy_scene().encode() == copied.encode() &&
        doc.undo() && selected() == pair && doc.copy_scene().encode() == source.encode() &&
        doc.redo() && selected() == copies && doc.copy_scene().encode() == copied.encode() &&
@@ -6936,6 +7001,13 @@ void wrap_erase_objects(Scene &, std::span<const uint64_t>)
 void wrap_erase_objects(Scene &scene, std::span<const uint64_t> ids) {
  real_erase_objects(scene, ids);
  pause_authoring_worker(AuthoringWork::DeleteObjects);
+}
+uint64_t real_duplicate_object(Scene &, uint64_t) asm("__real__ZN4dome5Scene9duplicateEm");
+uint64_t wrap_duplicate_object(Scene &, uint64_t) asm("__wrap__ZN4dome5Scene9duplicateEm");
+uint64_t wrap_duplicate_object(Scene &scene, uint64_t id) {
+ const auto copy = real_duplicate_object(scene, id);
+ pause_authoring_worker(AuthoringWork::DuplicateObjects);
+ return copy;
 }
 bool real_fill_mask(Volume &, float, const std::function<bool()> &)
     asm("__real__ZN4dome6Volume9fill_maskEfRKSt8functionIFbvEE");
