@@ -398,9 +398,10 @@ void SpatialPalette::raster(const EditorState &s) {
         asset_progress(node_actions_cancel_work_hit, node_actions_save_hit);
         return;
       }
-      const auto armed = [&](int hit) { return hovered(hit) || (creation.press && creation.press->hit == hit); };
-      tile(sculpt_sphere_tile, "Clay sphere", armed(sculpt_sphere_hit));
-      tile(sculpt_empty_tile, "Empty sculpt", armed(sculpt_empty_hit));
+      tile(sculpt_sphere_tile, "Clay sphere", hovered(sculpt_sphere_hit));
+      tile(sculpt_empty_tile, "Empty sculpt", hovered(sculpt_empty_hit));
+      if (creation.press && view.hover[creation.press->pointer] == creation.press->hit)
+        tile_outline(creation.press->hit == sculpt_sphere_hit ? sculpt_sphere_tile : sculpt_empty_tile);
       tile(asset_tray_cancel_tile, "Cancel", true);
       if (!s.error.empty()) text(320*unit_, 557*unit_, s.error, fg, 574*unit_);
       return;

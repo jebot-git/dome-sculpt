@@ -25,6 +25,17 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Add Sculpt retains its group destination across Close and focused tracking
+loss. Either controller can recover the same worker's Cancel and Save when
+ready. If creation completes with the tray closed, remounting opens the
+new sculpt's page inside its group in Nodes. History restores both the
+grouped sculpt and the original selection at the appropriate endpoints.
+The GPU Release passed 140 selected Arc A770 tests, including 54
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved
+byte-identical projects. All 29 focused native checks passed under scoped
+host sanitizers, and the native handoff passed 20 consecutive runs.
+[Add sculpt handoff evidence](validation/spatial-sculpt-creation-handoff-20261210.json)
+
 The mounted Creator restores its draft on either controller and rolls back
 unfinished slider changes. Create confirms on release. The other hand can
 cancel or save the same worker's result, even if the worker finishes with

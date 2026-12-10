@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-10",
+  "baseline": "094eb5542c5d35e7dd21f0c74cc4db9a1393e8eb",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "136089fd41730288039c1019bdbd2d4f2ef901dc4d44eb97fbfacb41d6296be8",
+  "synthetic_runtime_sha256": "9a22cd47dc380f1447e6ab70c192021e517eb2554ba861d8cdca30610bf441ac",
+  "fixture_helper_sha256": "a135f916a143ff34823c88d48b657f13ef92f7d657919adef295b3846fcfbf47",
+  "native_helper_sha256": "0069f049c2bd98ea8fe80d7f79fa848080b15746e8f87016d0b5abfad16db4a5",
+  "arc_a770_gpu_release": {
+    "passed": 140,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 54,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-add-sculpt-openxr"
+    ],
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": 29,
+    "consecutive_passing_repetitions": 20,
+    "scope": "Authenticated starter destination and active anchor, tracking loss before and during the real GPU sphere worker, stale parked source and returning trigger rejection, cancellation of dependent project saves, accepted work with the tray closed, exact grouped node page, preserved paint, exact History and affine-anchor empty creation."
+  },
+  "scoped_host_sanitizers": {
+    "passed": 29,
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/document-recovery.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp"
+    ],
+    "executable_sha256": "a7d8139d1b99d34dcb0885b9b4a760e43a5e32a3b1dddbb4b49c600a3c9cdc6f",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_add_sculpt_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "releases": 142,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 64,
+          "tray_center_offsets": [
+            191.72480728051391,
+            -133.18913459380312
+          ],
+          "history_panel_pixels": [
+            26595,
+            26831,
+            26595
+          ],
+          "matched_node_view_hash": 14171200357189973830
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 32,
+          "tray_center_offsets": [
+            122.83411089947995,
+            -201.85582697527303
+          ],
+          "history_panel_pixels": [
+            37216,
+            37445,
+            37216
+          ],
+          "matched_node_view_hash": 4530536386194900839
+        }
+      },
+      "unconfirmed_project_sha256": "238ed7364d380634382043dc0fcf7c5af890acd77c84457ef7ffaf90f1b8dca1",
+      "saved_sha256": "e6e6a3c1fe9d63d6da83bc85579e27fc35d95cad72ec3f5a037df89f11f97ae3"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "releases": 142,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 64,
+          "tray_center_offsets": [
+            191.72480728051391,
+            -133.18913459380312
+          ],
+          "history_panel_pixels": [
+            26595,
+            26831,
+            26595
+          ],
+          "matched_node_view_hash": 14171200357189973830
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 32,
+          "tray_center_offsets": [
+            122.83411089947995,
+            -201.85582697527303
+          ],
+          "history_panel_pixels": [
+            37216,
+            37445,
+            37216
+          ],
+          "matched_node_view_hash": 16821311468232593324
+        }
+      },
+      "unconfirmed_project_sha256": "238ed7364d380634382043dc0fcf7c5af890acd77c84457ef7ffaf90f1b8dca1",
+      "saved_sha256": "e6e6a3c1fe9d63d6da83bc85579e27fc35d95cad72ec3f5a037df89f11f97ae3"
+    },
+    "scope": "Off-page parent, outlined but unconfirmed Clay sphere, close and remount on each hand, empty starter, returned group node, History Undo and Redo and same Nodes viewport after returning. Saving from the mounted Nodes tray and cold reopen retain the accepted group and new starter; both GPUs produce identical saves."
+  },
+  "physical_headset": "Pending"
+}

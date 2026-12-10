@@ -1162,8 +1162,9 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     if (view.page == spatial_workspace::Page::AddSculpt) {
       auto &creation = view.sculpt_creation;
       const auto work = creation.work.lock();
-      creation.busy = state_.asset_busy && work && work == asset_work_.load();
-      if (!creation.busy && creation.source != spatial_workspace_source_locked()) {
+      const auto source = spatial_workspace_source_locked();
+      creation.busy = state_.asset_busy && work && work == asset_work_.load() && creation.source == source;
+      if (creation.source != source) {
         creation = {};
         view.page = spatial_workspace::Page::Nodes;
         view.graph.notice = "Scene changed. Open Add sculpt again.";
@@ -5190,12 +5191,8 @@ void Document::file_loop() {
               if (deleted) state_.workspace_release = true;
             }
           }
-          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::AddSculpt &&
-              job->work && state_.workspace->sculpt_creation.work.lock() == job->work) {
-            state_.workspace->sculpt_creation = {};
-            finish_spatial_node_operation_locked(true);
-          }
           if (job->work) {
+            finish_spatial_sculpt_creation_locked(job->work, job->object);
             finish_spatial_remesh_locked(job->work, job->object);
             finish_spatial_bake_locked(job->work);
             finish_spatial_skin_locked(job->work, transaction.before().active());

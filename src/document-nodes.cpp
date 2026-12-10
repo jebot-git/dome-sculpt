@@ -760,6 +760,26 @@ void Document::finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &wo
   }
 }
 
+void Document::finish_spatial_sculpt_creation_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {
+  if (work->scene_edit != Edit::AddSculpt || previous == scene_.active().id) return;
+  if (auto &view = state_.workspace; view && view->page == Page::AddSculpt && view->sculpt_creation.work.lock() == work) {
+    view->sculpt_creation = {};
+    finish_spatial_node_operation_locked(true);
+    state_.workspace_release = true;
+  }
+  auto &location = state_.workspace_location;
+  if (!location || location->generation != state_.generation || location->active_object != previous ||
+      !location->sculpt_creation || location->sculpt_creation->source[3] != state_.edit_authority ||
+      location->sculpt_creation->work.lock() != work) return;
+  const auto &active = scene_.active();
+  location->sculpt_creation.reset();
+  location->node = NodeKey{active.id, false};
+  location->active_object = active.id;
+  location->content = content_;
+  if (location->children_of != active.group) location->children_of.reset();
+  location->graph_page = object_node_page(scene_, active, location->children_of);
+}
+
 void Document::add_spatial_sculpt_locked(bool sphere) {
   auto &creation = state_.workspace->sculpt_creation;
   const auto parent = creation.parent;

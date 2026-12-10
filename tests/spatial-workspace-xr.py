@@ -55,6 +55,7 @@ files_tray = mode == 'files-tray'
 avatar_tray = mode == 'avatar-tray'
 expression_tray = mode == 'expression-tray'
 creator_tray = mode == 'creator-tray'
+add_sculpt = mode == 'add-sculpt'
 node_actions = mode == 'node-actions'
 node_ungroup = mode == 'node-ungroup'
 node_names = mode == 'node-names'
@@ -64,7 +65,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
@@ -98,12 +99,13 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if (creator_tray or remesh_tray or cut_tray or detail_tray or material_membership or joint_nodes or
+    if (creator_tray or add_sculpt or remesh_tray or cut_tray or detail_tray or material_membership or joint_nodes or
         shape_nodes or skin_cleanup or rig_fit_tray):
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
+               '--node-navigation-fixture' if add_sculpt else
                '--remesh-tray-fixture' if node_remesh else
                '--material-nodes-fixture' if material_membership else
                '--joint-nodes-fixture' if joint_pose_apply else
@@ -136,19 +138,19 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         study.write_bytes(original)
     if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or history_selection or layer_nodes or layer_opacity or shape_nodes or shape_weight or joint_nodes or material_nodes or bake_tray or skin_tray or skin_cleanup or
-        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
+        rig_fit_tray or files_tray or avatar_tray or creator_tray or add_sculpt or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or detail_tray or material_membership or
                         material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff or bake_tray or
                         skin_tray or skin_cleanup or rig_fit_tray) else frames
-    cancel_frame = 40 if rig_fit_tray else 37 if creator_tray else 34 if skin_cleanup else 23 if selection_inspect else None
+    cancel_frame = 40 if rig_fit_tray else 37 if creator_tray else 30 if add_sculpt else 34 if skin_cleanup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
         with (output / 'cancelled.log').open('w') as stream:
             subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(cancel_frame), '--save', str(cancelled)],
                            env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
-        assert cancelled.read_bytes() == original, 'An off-target release must leave the complete project exact'
+        assert cancelled.read_bytes() == original, 'An unconfirmed command must leave the complete project exact'
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frame_limit), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
@@ -350,6 +352,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         a['name'] = 'xr'
         a['painted']['payload']['layers'][1]['name'] = 'ink'
         assert after == before, 'Only the chosen material field label and its painted layer name may change'
+    elif add_sculpt:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        assert after['objects'][:-1] == before['objects'] and after['groups'] == before['groups']
+        starter = after['objects'][-1]
+        parent = next(group for group in after['groups'] if group['name'] == 'Body parts')
+        anchor = next(obj for obj in before['objects'] if obj['id'] == before['active'])
+        assert starter['id'] == after['active'] and starter['group'] == anchor['group'] == parent['id']
+        assert starter['name'] == 'Empty sculpt' and not starter['volume']['samples']
+        assert abs(starter['translation'][0] - anchor['translation'][0] - .6 / parent['scale']) < 1e-5
     elif creator_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -700,6 +712,8 @@ if project_tray:
     assert state['project_recovery_saved'] and state['project_recovery_resaved']
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
+if add_sculpt:
+    assert state['add_sculpt_ordered_save_ready']
 if joint_nodes:
     assert state['weight_tray_save_ready'] and bool(state.get('joint_pose_tray_tracking_loss')) != joint_pose_apply
 if shape_nodes:
@@ -790,6 +804,7 @@ samples = {
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
     'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 85, 90, 93, 99, 103),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
+    'add-sculpt': (6, 13, 20, 25, 30, 41, 55, 59, 64, 67, 71),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 61, 67, 73),
     'node-ungroup': (6, 13, 18, 22, 25, 30, 40, 44, 47, 52, 55),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
@@ -818,6 +833,8 @@ for eye in ('0', '1'):
         before_hover, hovered = (sum(min(rgb) > 160 for rgb in panel_pixels(f, eye, .740, .364, .948, .371))
                                  for f in (17, 18))
         assert hovered > before_hover + 30, (eye, before_hover, hovered)
+    elif add_sculpt:
+        frames_to_compare = (13, 20, 25, 30, 41, 55, 59, 64)
     elif history_branches:
         frames_to_compare = samples
         assert state['workspace_images']['23'][eye]['history_target_pixels'] > 30, (
@@ -1194,6 +1211,16 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['43'][eye]['backing_pixels'] == images['72'][eye]['backing_pixels'] == 0
         assert all(images[str(frame)][eye]['backing_pixels'] > 5000 for frame in (62, 76, 81))
+    if add_sculpt:
+        images = state['workspace_images']
+        edge = (.028, .483, .049, .556)
+        white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (26, 30)]
+        assert white[1] > white[0] + 10, ('Add Sculpt outlines the held starter in each eye', eye, white)
+        assert images['37'][eye]['backing_pixels'] == images['50'][eye]['backing_pixels'] == 0
+        assert images['25'][eye]['tray_center_offset'] > 65 and images['41'][eye]['tray_center_offset'] < -65
+        history_pixels = [images[str(frame)][eye]['backing_pixels'] for frame in (59, 64, 67)]
+        assert history_pixels[0] == history_pixels[2] != history_pixels[1], ('History visits both endpoints', eye)
+        assert images['55'][eye]['hash'] == images['71'][eye]['hash'], ('Redo restores the grouped node', eye)
     if nodes:
         transformed, earlier, restored = (state['history_body'][str(frame)][eye] for frame in (48, 55, 59))
         assert all(image['pixels'] > 500 for image in (transformed, earlier, restored)), state['history_body']

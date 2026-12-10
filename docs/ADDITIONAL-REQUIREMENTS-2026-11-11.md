@@ -47,6 +47,13 @@ brushes and make a sculpt stroke with Tools mounted, then use Save there.
 Switch to a different sculpt object through Selection and check that its
 brush starts disarmed. Use **Sculpt** on the object's Nodes card to arm its
 current layer and check the target name in Tools before the next stroke.
+From a group in Nodes, open **Add sculpt** and check the destination. Hold
+**Clay sphere**, check its outline and release on **Empty sculpt** to cancel
+the gesture. Close and remount on the other hand. Check the same destination,
+then confirm either starter on release. If work is pending, remount and
+choose **Save when ready**. Close again and remount after publication.
+Check that Nodes reveals the new sculpt inside the group. Undo and redo
+the creation from History, then reopen the saved project.
 Hold a Nodes editor shortcut, check its outline and release away from it.
 Repeat with tracking loss during the press. Verify that only a release over
 the same button opens the editor for the captured mesh.

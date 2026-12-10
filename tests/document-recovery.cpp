@@ -47,6 +47,7 @@ template<class F> void wait(F condition) {
 struct Driver {
   Document &doc;
   SpatialFrame frame;
+  size_t pointer = 1;
   Driver(Document &d) : doc(d) {
     frame.focused = frame.head_valid = true;
     frame.head.position = {0, 1.6f, 0};
@@ -56,8 +57,8 @@ struct Driver {
   }
   void send(float x = 0, float y = 0, bool click = false) {
     ++frame.sequence; frame.time += .05;
-    frame.hands[1].x = x; frame.hands[1].y = y;
-    frame.hands[1].joystick = click;
+    frame.hands[pointer].x = x; frame.hands[pointer].y = y;
+    frame.hands[pointer].joystick = click;
     doc.submit(frame);
     if (!doc.wait_input()) throw std::runtime_error("Input worker timed out");
   }
@@ -71,23 +72,24 @@ struct Driver {
     sector(8); sector(11); sector(10);
     check(doc.frame().state->menu_page == 8, "Joystick reaches native recovery page");
   }
-  void mount() {
-    auto &left = frame.hands[0];
-    left.tracked.valid = true;
-    left.tracked.grip.position = {-.55f, 1.4f, -.40f};
+  void mount(size_t owner = 0) {
+    pointer = 1 - owner;
+    auto &holder = frame.hands[owner];
+    holder.tracked.valid = true;
+    holder.tracked.grip.position = {owner == 0 ? -.55f : .55f, 1.4f, -.40f};
     send();
-    left.tracked.squeeze = 1; send();
-    left.joystick = true; send();
-    left.tracked.squeeze = 0; left.joystick = false; send();
+    holder.tracked.squeeze = 1; send();
+    holder.joystick = true; send();
+    holder.tracked.squeeze = 0; holder.joystick = false; send();
   }
   void aim(spatial_workspace::Tile tile) {
     const auto panel = doc.frame().state->workspace.value().panel;
-    auto &pointer = frame.hands[1].tracked;
-    pointer.aimValid = true;
+    auto &tracked = frame.hands[pointer].tracked;
+    tracked.aimValid = true;
     const float u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
-    pointer.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+    tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
   }
-  void trigger(float value) { frame.hands[1].tracked.trigger = value; send(); }
+  void trigger(float value) { frame.hands[pointer].tracked.trigger = value; send(); }
   void click(spatial_workspace::Tile tile) { aim(tile); trigger(1); trigger(0); }
 };
 
@@ -766,12 +768,22 @@ void mounted_add_sculpt(const std::filesystem::path &directory) {
         "Cancel returns to the same group without editing the scene");
   enter();
   hand.aim(sculpt_sphere_tile); hand.trigger(1);
+  hand.frame.hands[0].tracked.valid = false;
+  hand.send();
+  hand.trigger(0);
+  check(!state()->workspace && !state()->asset_busy, "Losing the holder parks an unconfirmed starter");
+  hand.mount(1);
+  hand.frame.hands[0].tracked.valid = true;
+  hand.send();
+  check(view().owner == 1 && view().page == Page::AddSculpt && view().sculpt_creation.parent == group &&
+        !view().sculpt_creation.press, "The other controller recovers the destination without the unfinished press");
+  hand.aim(sculpt_sphere_tile); hand.trigger(1);
   hand.aim(sculpt_empty_tile); hand.trigger(0);
   check(view().page == Page::AddSculpt && !state()->asset_busy, "A release over another starter leaves the prompt open");
   hand.aim(sculpt_sphere_tile); hand.trigger(1);
-  hand.frame.hands[1].tracked.valid = false;
+  hand.frame.hands[hand.pointer].tracked.valid = false;
   hand.send();
-  hand.frame.hands[1].tracked.valid = true;
+  hand.frame.hands[hand.pointer].tracked.valid = true;
   hand.trigger(0);
   check(!view().sculpt_creation.press && !state()->asset_busy, "Losing pointer tracking disarms the starter");
   hand.aim(sculpt_empty_tile); hand.trigger(1);
@@ -781,26 +793,59 @@ void mounted_add_sculpt(const std::filesystem::path &directory) {
         "A changed document disarms the starter and returns to Nodes");
   check(doc.undo() && doc.copy_scene().encode() == original, "Undo restores the original scoped source");
   enter();
+  hand.click(close_tab);
+  doc.object_visibility(first, false);
+  hand.mount(0);
+  check(view().page == Page::Nodes && !state()->asset_busy, "A parked starter cannot reopen after its source changes");
+  check(doc.undo() && doc.copy_scene().encode() == original, "Undo restores the source after the parked prompt expires");
+  enter();
+  const auto dependent = root / "cancelled.dsculpt";
+  std::future<void> cancelled_save;
   {
     HoldFileLoad gate;
     hand.click(sculpt_sphere_tile);
     gate.wait_until_loading();
     check(view().sculpt_creation.busy && state()->can_cancel_asset && state()->can_save_after_asset &&
           doc.copy_scene().encode() == original, "The pending GPU sculpt can be canceled or saved when ready");
+    const auto work = view().sculpt_creation.work.lock();
+    hand.click(asset_tray_save_tile);
+    cancelled_save = doc.save_async(dependent);
+    hand.frame.hands[0].tracked.trigger = 1;
+    hand.frame.hands[0].tracked.valid = false;
+    hand.send();
+    check(!state()->workspace && state()->asset_busy, "Losing the holder leaves the same accepted work running");
+    hand.mount(1);
+    check(view().owner == 1 && view().page == Page::AddSculpt && view().sculpt_creation.busy &&
+          view().sculpt_creation.work.lock() == work && state()->can_save_after_asset,
+          "The tracked controller mounts the same worker and its pending controls");
+    hand.aim(asset_tray_cancel_tile);
+    hand.frame.hands[0].tracked.valid = true;
+    hand.send();
+    check(!doc.asset_status().cancelling, "A returning held trigger cannot cancel the worker");
+    hand.trigger(0);
     hand.click(asset_tray_cancel_tile);
     check(doc.asset_status().cancelling, "The mounted Cancel reaches the sphere worker");
   }
+  bool save_rejected = false;
+  try { cancelled_save.get(); } catch (const std::exception &) { save_rejected = true; }
   check(doc.wait_asset() && view().page == Page::AddSculpt && doc.copy_scene().encode() == original &&
-        state()->selected_objects == previous_selection && !state()->dirty,
-        "Cancellation preserves source paint, selection and the clean project");
+        state()->selected_objects == previous_selection && !state()->dirty && save_rejected &&
+        !std::filesystem::exists(dependent) && Scene::load(project).encode() == original,
+        "Cancellation preserves source paint and selection and rejects dependent saves");
   {
     HoldFileLoad gate;
     hand.click(sculpt_sphere_tile);
     gate.wait_until_loading();
+    const auto work = view().sculpt_creation.work.lock();
+    hand.click(close_tab);
+    hand.mount(0);
+    check(view().owner == 0 && view().sculpt_creation.busy && view().sculpt_creation.work.lock() == work,
+          "An explicit Close also keeps the same worker available on the other hand");
     hand.click(asset_tray_save_tile);
     check(Scene::load(project).encode() == original, "Save when ready leaves the file intact until creation is accepted");
+    hand.click(close_tab);
   }
-  check(doc.wait_asset() && doc.wait_mesh(), "The sphere worker and its preview finish");
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace, "The sphere worker and its preview finish with the tray closed");
   wait([&] { return state()->message.starts_with("Saved "); });
   const auto added = doc.copy_scene();
   const auto sphere = added.active().id;
@@ -811,6 +856,7 @@ void mounted_add_sculpt(const std::filesystem::path &directory) {
         !added.active().volume->encode()["samples"].empty() &&
         std::abs(world.position.x - prior.position.x - .6f) < 1e-5f &&
         std::abs(world.scale - prior.scale) < 1e-5f, "The sphere inherits resolution and world placement under the scoped parent");
+  hand.mount(1);
   check(view().page == Page::Nodes && view().graph.children_of == group && view().graph.page == 1 &&
         view().graph.selected == NodeKey{sphere, false} && state()->selected_objects == std::vector<uint64_t>{sphere} &&
         view().previous_edit == Edit::AddSculpt, "The accepted object opens on its Nodes page with one named edit");

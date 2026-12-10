@@ -811,6 +811,7 @@ struct TrayLocation {
   std::optional<ProceduralLocation> procedural;
   std::optional<CreatorTray> creator;
   std::optional<AvatarLocation> avatar;
+  std::optional<SculptCreation> sculpt_creation;
 };
 
 struct Resume {

@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Add sculpt** keeps the chosen group or scene root when the tray closes or
+the holder loses grip tracking while focused. Either controller can reopen the
+same starter prompt or the same worker's Cancel and Save when ready buttons.
+An unfinished press is cleared on remount. A completed starter becomes the
+active object and opens its Nodes page inside the original group, including
+if the tray was closed at completion. History preserves the original
+selection on Undo and restores the new sculpt on Redo.
+[Add sculpt handoff evidence](validation/spatial-sculpt-creation-handoff-20261210.json)
+
 The mounted Creator confirms **Create** on release over the same button
 with the captured avatar name and settings. Closing the tray or losing
 the holder's grip tracking while focused preserves the draft and discards
