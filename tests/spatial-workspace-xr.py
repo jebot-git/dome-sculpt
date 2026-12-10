@@ -559,17 +559,19 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         actual = dict(v1[0])
         assert actual[7] > dict(v0[0])[7] and abs(sum(actual.values()) - 1) < 1e-6
         assert set(actual) == {0, 7} and v1[1:] == v0[1:]
-        if joint_pose_apply:
-            reopened = output / 'reopened.dsculpt'
-            reopened_report = output / 'reopen-runtime.json'
-            with (output / 'reopen.log').open('w') as stream:
-                subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
-                               env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report),
-                                    'DOME_XR_FIXTURE_ORDERED_PROJECT': str(destination)},
-                               stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
-            reopened_state = json.loads(reopened_report.read_text())
-            assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
-            assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen must retain the exact posed archive'
+        if not joint_pose_apply:
+            a['skin']['vertices'] = v1
+            assert after == before, 'Handoff and Save must change only the painted weights'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report),
+                                'DOME_XR_FIXTURE_ORDERED_PROJECT': str(destination)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen must retain the exact rigged project'
     elif shape_weight:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (project.get('payload', project) for project in (source, saved))
@@ -798,6 +800,8 @@ if files_import_handoff:
     assert state['files_import_ready'] and state['files_import_ordered_save_ready']
 if joint_nodes:
     assert state['weight_tray_save_ready'] and bool(state.get('joint_pose_tray_tracking_loss')) != joint_pose_apply
+    if not joint_pose_apply:
+        assert state['weight_tray_holder_lost'] and state['weight_tray_remounted']
 if shape_nodes:
     assert state['shape_brush_tray_save_ready']
 if uv_handoff or uv_remount:
@@ -974,8 +978,13 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         before_stroke, during_stroke, after_release = (
             images[frame][eye]['backing_pixels'] for frame in ('38', '41', '54'))
-        assert abs(before_stroke - during_stroke) < 500 and abs(before_stroke - after_release) < 500, (
-            'Tools remains mounted before, during and after the stroke')
+        assert abs(before_stroke - during_stroke) < 500, 'Tools remains mounted during the stroke'
+        if joint_pose_apply:
+            assert abs(before_stroke - after_release) < 500, 'The same Tools tray remains mounted after release'
+        else:
+            assert images['45'][eye]['backing_pixels'] == 0 and after_release > 1000, 'Grip loss parks Tools before remount'
+            offsets = [images[str(frame)][eye]['tray_center_offset'] for frame in (38, 54, 62)]
+            assert offsets[0] > 65 and offsets[1] < -65 and offsets[2] > 65, (eye, offsets)
         wrist, tools, returned = (images[frame][eye]['node_cards_backing_pixels'] for frame in ('24', '54', '66'))
         assert abs(wrist - returned) < 128 and abs(wrist - tools) > 500, (eye, wrist, tools, returned)
         branch, reopened, returned, parent = (images[frame][eye] for frame in ('74', '85', '88', '95'))

@@ -289,12 +289,13 @@ void Document::update_spatial_tools_locked() {
   const auto work = view.tools_work ? view.tools_work->work.lock() : nullptr;
   const bool busy = state_.asset_busy && work && work == asset_work_.load() &&
       view.tools_work->source == spatial_workspace_source_locked();
+  const bool weight_work = busy && work->scene_edit == Edit::PaintWeights;
   if (!busy) view.tools_work.reset();
-  if (view.tools_busy && !busy) {
+  if ((view.tools_busy || view.weight_paint.finishing) && !busy) {
     view.hover.fill(-1);
     state_.workspace_release = true;
   }
-  view.tools_busy = busy;
+  view.tools_busy = busy && !weight_work;
   view.sculpt_available = view.draft.kind == Draft::None && !state_.selection_mode && !weights.enabled &&
       !object.texture_sets && (mask.mask_edit || state_.sculpt_editable) &&
       (sculpt_target_ready_locked() || (view.sculpt_stroke && volume().in_stroke()));
@@ -319,7 +320,7 @@ void Document::update_spatial_tools_locked() {
   weight_paint.available = view.draft.kind == Draft::None && weights.enabled && state_.can_paint_weights &&
       !state_.selection_mode && !state_.shape_sculpt;
   if (!weight_paint.available || weight_paint.object != object.id) weight_paint.object.reset();
-  weight_paint.finishing = weight_paint.object && spatial_weight_work_locked();
+  weight_paint.finishing = weight_paint.object && weight_work && work->edited_joint == state_.rig_joint;
   const auto displayed = mesh_.load();
   weight_paint.can_start = weight_paint.available && editable && displayed->generation == state_.generation &&
       displayed->revision == state_.revision && displayed->pbr_view == state_.pbr_view &&
@@ -2221,8 +2222,10 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   if (view.page == Page::Tools) {
     const auto sculpt = view.sculpt_stroke ? std::nullopt : view.sculpt_target;
     const auto paint = view.contact_paint_pointer ? std::nullopt : view.paint_target;
-    if (sculpt || paint || view.tools_busy)
-      location.tools = ToolsLocation{state_.edit_authority, sculpt, paint, view.tools_work};
+    const auto weight_joint = view.weight_paint.object == location.active_object &&
+        (!view.weight_paint.pointer || view.weight_paint.finishing) ? std::optional{state_.rig_joint} : std::nullopt;
+    if (sculpt || paint || weight_joint || view.tools_work)
+      location.tools = ToolsLocation{state_.edit_authority, sculpt, paint, weight_joint, view.tools_work};
   }
   if (view.page == Page::Projection) {
     const auto &tray = view.projection;
@@ -2397,6 +2400,8 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       location->content == content_ && tools->authority == state_.edit_authority) {
     view.sculpt_target = tools->sculpt;
     view.paint_target = tools->paint;
+    if (state_.weights.enabled && tools->weight_joint == state_.rig_joint)
+      view.weight_paint.object = location->active_object;
     if (const auto &work = tools->work; work && state_.asset_busy &&
         work->source == spatial_workspace_source_locked() && work->work.lock() == asset_work_.load())
       view.tools_work = work;
@@ -2863,7 +2868,6 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool pending_weights = spatial_weight_work_locked();
   const bool pending_paint = spatial_contact_paint_work_locked();
   const bool mounted_paint_save = view && view->page == Page::Functions && pending_paint;
-  const bool mounted_weight_save = view && view->page == Page::Tools && view->weight_paint.finishing && pending_weights;
   const bool preparing_mounted_polygon = view && view->topology_return_to_nodes && state_.polygon &&
       !state_.polygon->surface && state_.polygon->busy;
   const bool mounted_retopology_setup = view && view->draft.kind == Draft::Retopology && state_.retopology &&
@@ -2898,7 +2902,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (view && !mounted_weight) view->weight_paint.pointer.reset();
   if (view && (view->draft != draft ||
       (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery && !mounted_native &&
-       !mounted_paint_save && !mounted_weight_save && !mounted_weight && !preparing_mounted_polygon && !mounted_sculpt &&
+       !mounted_paint_save && !mounted_weight && !preparing_mounted_polygon && !mounted_sculpt &&
        !mounted_retopology_setup && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))))) {
     cancel_mounted_topology_gesture_locked();
     close_spatial_workspace_locked();
@@ -2971,7 +2975,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view.emplace().owner = *owner;
     view->draft = draft;
     restore_spatial_tray_location_locked(*view);
-    if ((view->draft.kind == Draft::Cut && view->page != Page::History) || pending_weights || pending_paint)
+    if ((view->draft.kind == Draft::Cut && view->page != Page::History) ||
+        (pending_weights && !reopen_tools_work) || pending_paint)
       view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();

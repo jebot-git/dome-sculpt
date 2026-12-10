@@ -9,6 +9,14 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+A released weight stroke in mounted Tools keeps the original joint and its
+Cancel work and Save when ready controls after Close, Escape or focused grip
+tracking loss. Either controller can recover the same worker. If the stroke
+finishes while closed, remounting restores the brush on the accepted joint.
+A held stroke cancels on tracking loss. Changing the active joint while
+Tools is closed disarms the old brush.
+[Weight paint handoff evidence](validation/spatial-weight-handoff-20261210.json)
+
 Texture-set layer edits from Tools use the same mounted progress controls as
 sculpt masks. Add paint layer, Next paint layer and Layer visible keep the
 same Cancel work and Save when ready when Tools moves to the other hand or

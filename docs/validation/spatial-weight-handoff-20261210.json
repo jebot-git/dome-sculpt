@@ -1,0 +1,109 @@
+{
+  "date": "2026-12-10",
+  "baseline": "636aa6db168d4c2d4c94910132fa3e96f997b227",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "b37fc7573a4ac9d372212cdd21a919a0f3d8a63ee68e6e248949113cb9f02232",
+  "synthetic_runtime_sha256": "358331f5c29b306ca5962c7b5c5bfa93ccf1bf360ef8255fd46d971729e0bd61",
+  "native_helper_sha256": "67cb0993fd16ba28945202deb54f90260ead269167fe940a719dcabb6eb4a987",
+  "arc_a770_gpu_release": {
+    "passed": 169,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-joint-nodes",
+      "spatial-joint-nodes-openxr",
+      "spatial-joint-pose-apply-openxr",
+      "spatial-skin-cleanup",
+      "spatial-skin-cleanup-openxr",
+      "skin-affine-controller",
+      "spatial-paint-layer-handoff-openxr",
+      "spatial-mask-tray",
+      "spatial-sculpt-tools-openxr",
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-project-tray-openxr"
+    ]
+  },
+  "native_uhd_770": {
+    "joint_and_weight_checks": 92,
+    "consecutive_passing_repetitions": 10,
+    "scope": "Track the same gated weight job after grip loss or Escape, exercise ordered Save and Cancel, complete while closed, handle a live handoff, reject a held trigger, and disarm the brush after a joint change. Verify exact Undo, Redo, History joint identity and unchanged texture paint."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "weight": 92,
+      "paint": 21,
+      "mask": 37
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp"
+    ],
+    "executable_sha256": "6a0568a2a6090e313e41f2411e058cda8e810379aeb025689c59c92af83afa4a",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_weight_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 113,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            198.3053063871177,
+            -126.6733992730955,
+            198.3053063871177
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            129.34589796434898,
+            -194.12829214578406,
+            129.34589796434898
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+      "reopened_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 113,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            198.3053063871177,
+            -126.6733992730955,
+            198.3053063871177
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            129.34589796434898,
+            -194.12829214578406,
+            129.34589796434898
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+      "reopened_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e"
+    },
+    "scope": "Paint Wrist from Joints, release the stroke, interrupt the original holder, remount Tools on the other hand, Save and transfer back. Both eyes see the tray absent during tracking loss, and cold Open preserves the entire scene. The native archive changes only the authored skin weight row."
+  },
+  "physical_headset": "Pending"
+}

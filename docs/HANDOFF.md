@@ -25,6 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Weight Tools keeps the original joint and accepted stroke available across
+Close, Escape and focused grip loss. The other hand can recover **Cancel work**
+and **Save when ready**. Remounting after the stroke completes restores the
+brush on the same joint. A held stroke cancels when tracking is lost, and a
+joint change while Tools is closed disarms the previous brush. The Arc A770
+and UHD 770 saved and reopened the same project byte for byte. All 92 joint
+and weight checks passed in ten consecutive Release runs and under scoped
+host sanitizers, alongside 58 paint-layer and sculpt-mask checks. The Arc
+A770 oneAPI Release passed all 169 selected checks, including 65
+hardware-rendered synthetic OpenXR cases.
+[Weight paint handoff evidence](validation/spatial-weight-handoff-20261210.json)
+
 Texture-set layer edits in Tools keep the same **Cancel work** and
 **Save when ready** across Close, Escape and grip tracking loss. If Add or
 Next completes while closed, remounting keeps the brush on the accepted

@@ -323,6 +323,7 @@ struct ToolsLocation {
   uint64_t authority;
   std::optional<SculptBrushTarget> sculpt;
   std::optional<PaintBrushTarget> paint;
+  std::optional<uint32_t> weight_joint;
   std::optional<ToolsWork> work;
 };
 struct ProjectionTray {
@@ -978,7 +979,8 @@ inline const detail::SpatialText *workspace_keyboard(const View &view) {
   return nullptr;
 }
 inline bool tab_enabled(const View &view, Page page) {
-  if (view.contact_paint_pointer || view.tools_busy) return false;
+  if (view.contact_paint_pointer || view.tools_busy || view.weight_paint.pointer || view.weight_paint.finishing)
+    return false;
   if (view.cut_committing || view.functions_work) return false;
   if (view.page == Page::Projection && view.projection.paint) return false;
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;

@@ -366,10 +366,12 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (avatar_tray_fixture() && step == 39) ||
       (sculpt_tools_fixture() && step == 52) ||
       (paint_layer_handoff_fixture() && step == 20) ||
+      (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 48) ||
       (add_sculpt_fixture() && step == 39) || (node_ungroup_fixture() && step == 39) ||
       (node_actions_fixture() && step == 67);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (sculpt_tools_fixture() && step == 66) ||
+      (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 60) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
       (readonly_nodes_fixture() && step == 60) ||
@@ -393,6 +395,7 @@ bool workspace_right_pointer() {
       (avatar_tray_fixture() && frame >= 39) ||
       (sculpt_tools_fixture() && frame >= 52 && frame < 66) ||
       (paint_layer_handoff_fixture() && frame >= 20) ||
+      (joint_nodes_fixture() && !joint_pose_apply_fixture() && frame >= 48 && frame < 60) ||
       (add_sculpt_fixture() && frame >= 39 && frame < 53) ||
       (node_ungroup_fixture() && frame >= 39) || (node_actions_fixture() && frame >= 67);
 }
@@ -1912,7 +1915,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
        expression_tray_fixture() ||
        avatar_tray_fixture() ||
        node_actions_fixture() || node_ungroup_fixture() || files_import_handoff_fixture() ||
-       sculpt_tools_fixture() || paint_layer_handoff_fixture()) && s->eye == 0) {
+       sculpt_tools_fixture() || paint_layer_handoff_fixture() || joint_nodes_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
       const auto center = workspace_right_pointer() ? -.15f : .15f;
@@ -1943,6 +1946,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     if (paint_layer_handoff_fixture() && (frame == 23 || frame == 30) &&
         tray_label_visible(.50f, .621f) && tray_label_visible(.82f, .926f))
       report[frame == 23 ? "paint_layer_tools_remounted" : "paint_layer_next_ready"] = true;
+    if (joint_nodes_fixture() && !joint_pose_apply_fixture() && frame == 54 &&
+        tray_label_visible(.50f, .308f) && tray_label_visible(.82f, .926f))
+      report["weight_tray_remounted"] = true;
     if (node_actions_fixture()) {
       if (frame == 57 && tray_label_visible(.74f, .78f))
         report["node_delete_review_preserved"] = true;
@@ -2082,6 +2088,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
         frame == 74 || frame == 79 || frame == 85 || frame == 88 || frame == 95 ||
         frame == 104 || frame == 106 || frame == 109 || frame == 110 || frame == 122 || frame == 128 ||
+        (!joint_pose_apply_fixture() && (frame == 45 || frame == 62)) ||
         (joint_pose_apply_fixture() && (frame == 114 || frame == 117 || frame == 121))
       : material_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
@@ -2220,6 +2227,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (avatar_tray_fixture() && (frame == 18 || frame == 41)) ||
         (sculpt_tools_fixture() && (frame == 45 || frame == 55 || frame == 68)) ||
         (paint_layer_handoff_fixture() && (frame == 11 || frame == 23)) ||
+        (joint_nodes_fixture() && !joint_pose_apply_fixture() && (frame == 38 || frame == 54 || frame == 62)) ||
         (files_import_handoff_fixture() && (frame == 32 || frame == 47))) {
       int64_t column_sum = 0;
       size_t count = 0;
@@ -3800,6 +3808,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["joint_pose_tray_tracking_loss"] = true;
     }
+    if (joint_nodes_fixture() && !joint_pose_apply_fixture() && s->action && right(s->hand) && frame >= 44 && frame <= 46) {
+      p->locationFlags = 0;
+      report["weight_tray_holder_lost"] = true;
+    }
     if (avatar_tray_fixture() && s->action && right(s->hand) && frame >= 34 && frame <= 36) {
       p->locationFlags = 0;
       report["avatar_apply_holder_lost"] = true;
@@ -3844,7 +3856,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
           (detail_tray_fixture() && frame >= 57) || (creator_tray_fixture() && frame >= 45 && frame < 74) ||
           ((add_sculpt_fixture() || node_actions_fixture() || node_ungroup_fixture() || files_import_handoff_fixture() ||
             material_grid_fixture() || material_membership_fixture() || projection_tray_fixture() ||
-            expression_tray_fixture() || avatar_tray_fixture() || sculpt_tools_fixture() || paint_layer_handoff_fixture()) &&
+            expression_tray_fixture() || avatar_tray_fixture() || sculpt_tools_fixture() || paint_layer_handoff_fixture() ||
+            joint_nodes_fixture()) &&
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};

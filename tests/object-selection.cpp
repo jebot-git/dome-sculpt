@@ -2142,18 +2142,42 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  click(paint_with_tray_tile); tip(); squeeze(1);
  check(tools().weight_paint.pointer == 1 && doc.frame().state->weight_samples > 0,
        "The rearmed Tools tray admits a separate intentional stroke");
+ const auto recovered = [&](size_t owner) {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->owner == owner && state->workspace->page == Page::Tools &&
+       state->workspace->weight_paint.object == source.active().id && state->workspace->weight_paint.finishing &&
+       state->workspace->weight_paint.can_save && state->workspace->weight_paint.can_cancel && state->rig_joint == 7;
+ };
+ const auto rejected_path = directory / "cancelled-stroke.dsculpt";
+ std::future<void> rejected_save;
  {
    HoldAuthoringWorker hold(AuthoringWork::PaintWeights);
    squeeze(0); hold.wait_for_worker();
+   auto &lost = input.f.hands[0].tracked;
+   lost.valid = lost.aimValid = false; lost.trigger = 1; input.send();
+   check(!doc.frame().state->workspace && doc.copy_scene().encode() == base,
+         "Grip tracking loss parks the accepted weight stroke");
+   input.send();
+   mount(1);
+   check(recovered(1), "The tracked hand recovers Cancel and Save for the same Wrist stroke");
+   input.aim_tray(0, weight_tray_cancel_tile); lost.valid = lost.aimValid = true; input.send();
+   lost.trigger = 0; input.send();
+   check(recovered(1) && !doc.asset_status().cancelling,
+         "The recovered controller must release a held trigger before cancelling the stroke");
    click(paint_tray_save_tile);
+   rejected_save = doc.save_async(rejected_path);
    click(weight_tray_cancel_tile);
    check(doc.asset_status().cancelling && !tools().weight_paint.can_save,
          "Cancel work retires the pending weight result and disables its Save");
  }
  ready();
- check(tools().page == Page::Tools && !tools().weight_paint.finishing && doc.copy_scene().encode() == base &&
+ check(rejects([&] { rejected_save.get(); }) && !std::filesystem::exists(rejected_path) &&
+       tools().page == Page::Tools && !tools().weight_paint.finishing && doc.copy_scene().encode() == base &&
        Scene::load(project).encode() == source.encode(), "Cancelling the worker preserves the scene and the adopted file");
+ input.send(); mount(0);
  tip(); squeeze(1);
+ check(tools().owner == 0 && tools().weight_paint.pointer == 1 && doc.frame().state->weight_samples > 0,
+       "The next stroke uses the free controller while the other hand holds Tools");
  {
    HoldAuthoringWorker hold(AuthoringWork::PaintWeights);
    squeeze(0); hold.wait_for_worker();
@@ -2161,14 +2185,21 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
    check(tools().page == Page::Tools && tools().weight_paint.finishing && tools().weight_paint.can_save &&
          state->can_save_after_asset && doc.copy_scene().encode() == base,
          "The mounted Tools tray can queue Save while the released weight stroke prepares its result");
+   doc.cancel_spatial_menu(); input.send();
    mount(1);
-   check(tools().owner == 1 && tools().page == Page::Tools && tools().weight_paint.finishing &&
-         tools().weight_paint.object == source.active().id && tools().weight_paint.can_save,
-         "The other controller receives the armed brush and its pending ordered Save");
+   check(recovered(1), "The other controller recovers the pending Wrist stroke after Escape");
+   mount(0);
+   check(recovered(0), "Moving the live tray back retains the armed brush and ordered Save");
    click(paint_tray_save_tile);
    check(Scene::load(project).encode() == source.encode(), "Queued weight Save has not overwritten the accepted file early");
+   click(close_tab);
  }
  ready();
+ check(!doc.frame().state->workspace, "Accepted weight work can publish while the tray stays closed");
+ mount(0);
+ check(tools().page == Page::Tools && tools().weight_paint.object == source.active().id &&
+       !tools().weight_paint.finishing && doc.frame().state->rig_joint == 7,
+       "Remounting after publication restores the accepted Wrist brush");
  const auto painted = doc.copy_scene();
  const auto &row = painted.active().deformation->skin->vertices[0];
  const auto wrist = std::ranges::find(row, 7u, &Influence::joint);
@@ -2187,6 +2218,13 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
        displayed_history_card(doc, 0).target.joint == "Wrist",
        "History names the joint painted by the stroke after the live joint changes");
  click(tab(size_t(Page::Tools))); click(tool_slot(5));
+ click(close_tab);
+ doc.weight_settings(doc.frame().state->weights, 6);
+ ready(); mount(0);
+ check(tools().page == Page::Tools && !tools().weight_paint.object && doc.frame().state->rig_joint == 6,
+       "Changing the active joint while Tools is closed disarms the previous brush");
+ click(tool_slot(5));
+ click(paint_with_tray_tile);
  check(doc.undo(), "The weight stroke can become an archived branch");
  doc.object_visibility(source.objects()[2].id, false);
  const auto forked = doc.copy_scene().encode();

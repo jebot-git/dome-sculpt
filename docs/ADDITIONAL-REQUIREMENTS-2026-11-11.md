@@ -182,8 +182,13 @@ Add a temporary paint layer with the brush armed, undo the addition from
 History and return to Tools. Check that the restored layer is named and
 painting starts only after arming the brush again. Repeat after restoring
 an archived branch that uses the same layer ID.
-On a skinned mesh, select a joint, paint its influence in mounted Tools,
-save the result and return to the same joint card.
+On a skinned mesh, select a joint and paint its influence in mounted Tools.
+After releasing, close the tray with Escape or interrupt grip tracking and
+remount it on the other hand. Verify that Cancel work and Save when ready
+follow the same stroke and that the joint name stays visible. Repeat and let
+work finish while closed, then remount, save the result and return to the
+same joint card. Tracking loss while the trigger is still held cancels the
+stroke. Changing joints while the tray is closed disarms its previous brush.
 Lock an influence and open **Bind / transfer**, then **Clean weights**.
 From a joint's child branch, set a lower influence limit and release over
 **Apply cleanup**. Interrupt grip tracking of the tray holder or close the

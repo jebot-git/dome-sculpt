@@ -455,7 +455,7 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      text(320*unit_, 197*unit_, view.contact_paint_finishing || view.weight_paint.finishing || view.shape_brush.finishing
+      text(320*unit_, 197*unit_, view.contact_paint_finishing || view.shape_brush.finishing
           ? "Finishing stroke…" : view.tool_context, fg, 600*unit_);
       for (size_t i = 0; i < view.brush_slider_count; ++i) {
         const auto &slider = view.brush_sliders[i];

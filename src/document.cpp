@@ -399,6 +399,9 @@ bool Document::end_action_locked() {
     work->held_weight = state_.object_grabbing;
     work->scene_edit = spatial_workspace::Edit::PaintWeights;
     work->edited_joint = samples.front().joint;
+    if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Tools &&
+        view->weight_paint.pointer && view->weight_paint.object == object && !work->held_weight && !desktop_)
+      view->tools_work = spatial_workspace::ToolsWork{spatial_workspace_source_locked(), work};
     queue_scene_operation_locked("Paint skin weights",
       [samples = std::move(samples), settings, object, report, changed](Scene &scene, const auto &cancelled) {
         auto result = paint_scene_weights(scene, object, samples, settings, cancelled);
