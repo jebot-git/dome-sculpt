@@ -4100,7 +4100,9 @@ void topology_trays(const std::filesystem::path &directory) {
  click(tab(3)); click(history_node(0)); polygon_ready();
  check(doc.frame().state->polygon->topology->encode() == before_move && doc.copy_scene().encode() == original,
        "Draft History restores the exact vertices without changing the document");
- click(tab(0)); command("Move selection"); command("Extrude faces"); polygon_ready();
+ click(tab(0));
+ start_move(); pointer.trigger = 0; input.send(); polygon_ready();
+ command("Move selection"); command("Extrude faces"); polygon_ready();
  const auto extruded = doc.frame().state->polygon->topology->encode();
  check(doc.frame().state->polygon->topology->faces().size() == 10 && doc.copy_scene().encode() == original,
        "Mounted extrusion changes the worker-owned draft and preserves the exact accepted project");
@@ -4108,6 +4110,22 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->polygon->topology->faces().size() == 6, "Polygon tray History undoes the draft extrusion");
  click(history_node(2)); polygon_ready();
  check(doc.frame().state->polygon->topology->encode() == extruded, "Polygon tray History redoes the exact draft topology");
+ const auto polygon_timeline = doc.frame().state->workspace->history;
+ check(polygon_timeline.count == 3 && polygon_timeline.cards[0].draft_edit == "Initial draft" &&
+       polygon_timeline.cards[1].draft_edit == "Move selection" && polygon_timeline.cards[2].draft_edit == "Extrude faces",
+       "Polygon History names each retained checkpoint in draft order");
+ aim(history_card_tile(0)); pointer.trigger = 1; input.send();
+ check(doc.frame().state->workspace->history.press && doc.frame().state->polygon->topology->encode() == extruded,
+       "Pressing a polygon history card stages its jump");
+ aim(history_card_tile(1)); pointer.trigger = 0; input.send();
+ check(!doc.frame().state->workspace->history.press && doc.frame().state->polygon->topology->encode() == extruded,
+       "Releasing on another card cancels the polygon history jump");
+ click(history_card_tile(0)); polygon_ready();
+ check(doc.frame().state->polygon->topology->encode() == before_move && doc.copy_scene().encode() == original,
+       "One polygon card jumps back over two draft edits and keeps the accepted scene exact");
+ click(history_card_tile(2)); polygon_ready();
+ check(doc.frame().state->polygon->topology->encode() == extruded,
+       "Jumping forward restores the exact polygon draft endpoint");
  click(tab(1)); command("Save project"); doc.save_async(project).get();
  check(Scene::load(project).encode() == original && doc.frame().state->polygon->topology->encode() == extruded,
        "Save from the polygon tray writes the accepted scene and keeps the open draft");
@@ -4298,6 +4316,38 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->retopology->topology->faces().empty(), "Retopology tray History undoes its own face");
  click(history_node(2)); retopo_ready();
  check(doc.frame().state->retopology->topology->encode() == patch, "Retopology tray History redoes the exact patch");
+ const auto retopo_timeline = doc.frame().state->workspace->history;
+ check(retopo_timeline.count == 5 && retopo_timeline.cards[0].draft_edit == "Initial draft" &&
+       retopo_timeline.cards[2].draft_edit == "Place point" && retopo_timeline.cards[4].draft_edit == "Make face",
+       "Retopology History names placed points and the completed face");
+ aim(history_card_tile(0)); pointer.trigger = 1; input.send();
+ doc.edit_retopology(RetopoAction::Undo); retopo_ready();
+ pointer.trigger = 0; input.send();
+ check(doc.frame().state->retopology->topology->encode() == before_retopo_move,
+       "A changed worker checkpoint invalidates a held retopology history card");
+ click(history_card_tile(0)); retopo_ready();
+ check(doc.frame().state->retopology->topology->vertices().empty() && doc.copy_scene().encode() == reference,
+       "One retopology card rewinds all placed points without changing the guide");
+ click(history_card_tile(4)); retopo_ready();
+ check(doc.frame().state->retopology->topology->encode() == patch,
+       "Jumping forward restores the exact completed patch");
+ click(tab(0)); tap({-.061f,.063f,0}); tap({.061f,.063f,0});
+ const auto expanded = doc.frame().state->retopology->topology->encode();
+ click(tab(3));
+ check(doc.frame().state->workspace->history.pages == 2 && doc.frame().state->workspace->history.page == 1,
+       "A longer draft opens History on the page containing the current state");
+ click(history_page_tile(false)); click(close_tab); input.send(); open(1);
+ check(doc.frame().state->workspace->history.page == 0,
+       "Remounting on the other controller preserves the older draft page");
+ click(history_card_tile(0), 0); retopo_ready();
+ check(doc.frame().state->retopology->topology->vertices().empty() && doc.frame().state->workspace->history.page == 0,
+       "A cross-page jump follows the restored draft checkpoint");
+ click(history_page_tile(true), 0); click(history_card_tile(0), 0); retopo_ready();
+ check(doc.frame().state->retopology->topology->encode() == expanded && doc.frame().state->workspace->history.page == 1,
+       "A forward jump restores the exact six-edit draft and follows its page");
+ open(); click(history_page_tile(false)); click(history_card_tile(4)); retopo_ready();
+ check(doc.frame().state->retopology->topology->encode() == patch,
+       "Reviewing and jumping to the face card restores the exact patch for Apply");
  click(tab(0)); tap(first); tap(second);
  check(tile_named("Extrude edge").second.enabled, "A picked boundary edge exposes the mounted Extrude tool");
  command("Extrude edge"); retopo_ready();

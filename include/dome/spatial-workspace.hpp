@@ -7,6 +7,7 @@
 #include "procedural-sculpt.hpp"
 #include "rig.hpp"
 #include "spatial-text.hpp"
+#include "topology-history.hpp"
 #include "vrm-expression.hpp"
 #include <bitset>
 #include <limits>
@@ -241,6 +242,7 @@ struct HistoryCard {
   bool saved = false;
   size_t selected_count = 1;
   HistoryTarget target;
+  std::string_view draft_edit{};
 };
 struct HistoryPress {
   std::array<uint64_t, 4> source;
@@ -248,6 +250,7 @@ struct HistoryPress {
   size_t pointer;
   int hit;
   uint64_t branch_tip = 0;
+  std::shared_ptr<const TopologyHistory> draft_history{};
 };
 struct HistoryBranchCard {
   uint64_t tip = 0, fork = 0;
@@ -273,6 +276,9 @@ struct HistoryTimeline {
   size_t branch_page = 0;
   std::optional<HistoryCard> fork;
   std::optional<HistoryGraphReturn> return_graph;
+  DraftContext draft;
+  std::shared_ptr<const TopologyHistory> draft_history;
+  bool draft_ready = false, draft_follow_current = true;
 };
 
 inline constexpr size_t projection_page_size = 6;
@@ -716,6 +722,7 @@ struct TrayLocation {
   std::optional<HistoryGraphReturn> history_return_graph;
   TransformMode transform_mode;
   bool graph_selecting, selection_multi, show_branches, topology_return_to_nodes;
+  bool history_follow_draft;
   std::weak_ptr<const AssetWork> remesh_work;
 };
 
@@ -1713,7 +1720,7 @@ inline int hit(const View &view, float u, float v) {
     }
     if (view.history.fork && history_fork_tile.contains(u, v)) return history_restore_fork_hit;
   }
-  if (page == Page::History && view.draft.kind == Draft::None &&
+  if (page == Page::History && (view.draft.kind == Draft::None || view.history.draft_history) &&
       (view.history.open_branch || view.history.count > 1 || view.history.pages > 1)) {
     for (size_t i = 0; i < view.history.count; ++i)
       if (history_card_tile(i).contains(u, v)) return first_slot + int(history_first_card + i);

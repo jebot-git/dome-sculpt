@@ -74,6 +74,11 @@ Functions and remount it on the other hand while Apply is pending. Use
 **Cancel work** after queueing Save and check that the draft and open file are
 intact. Repeat with **Apply patch**, queue **Save when ready** after remounting,
 and check that Nodes focuses the accepted patch and the file reopens with it.
+In both drafts, perform several edits and open History. Read the operation
+names, jump to an older checkpoint and return to the newest card. Try holding
+a card and releasing over a different card. Keep the draft intact and check
+that the same older page remains visible when you remount History on the other
+hand.
 Add a temporary paint layer with the brush armed, undo the addition from
 History and return to Tools. Check that the restored layer is named and
 painting starts only after arming the brush again. Repeat after restoring

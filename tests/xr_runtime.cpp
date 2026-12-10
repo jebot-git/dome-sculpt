@@ -336,9 +336,9 @@ bool node_batch_actions_fixture() { return workspace_mode() == "node-batch-actio
 // controller press. The last gate waits for Polygons on the accepted patch
 // card after the trays return to Nodes.
 struct RetopoControlSample { unsigned step; float u, v; };
-constexpr std::array<RetopoControlSample, 6> retopo_tray_gates{{
+constexpr std::array<RetopoControlSample, 7> retopo_tray_gates{{
     {17, .18f, .375f}, {34, .18f, .498f}, {41, .18f, .525f}, {44, .82f, .525f},
-    {50, .82f, .375f}, {58, .587f, .145f}}};
+    {47, .18f, .525f}, {50, .82f, .375f}, {58, .587f, .145f}}};
 unsigned retopo_tray_ready = 0;
 unsigned retopo_tray_wait = 0;
 int avatar_tray_sector() {
@@ -1159,8 +1159,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 18: return {{.18f, .375f}};   // Place points on the mounted Tools tray
     case 36: return {{.18f, .498f}};   // Make face
     case 39: return {{.694f, .22f}};   // History
-    case 43: return {{.18f, .525f}};   // Undo
-    case 45: return {{.82f, .525f}};   // Redo
+    case 43: case 44: return {{.18f, .690f}};   // Jump to the initial draft
+    case 45: case 46: return {{.50f, .797f}};   // Return directly to Make face
     case 48: case 72: return {{.308f, .22f}}; // Functions
     case 51: return {{.82f, .375f}};   // Apply patch and open the result in Nodes
     case 62: return {{.694f, .22f}};   // Document History
@@ -1998,7 +1998,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : retopo_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 22 || frame == 25 || frame == 29 ||
         frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
-        frame == 46 || frame == 50 || frame == 58 || frame == 61 || frame == 65 || frame == 68 || frame == 73
+        frame == 46 || frame == 47 || frame == 50 || frame == 58 || frame == 61 || frame == 65 || frame == 68 || frame == 73
       : sculpt_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 11 || frame == 15 || frame == 19 || frame == 24 || frame == 29 ||
         frame == 36 || frame == 38 || frame == 45 || frame == 50 || frame == 55 || frame == 59 || frame == 64
@@ -2211,7 +2211,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 53 || frame == 57 ||
                                    frame == 61 || frame == 71 || frame == 76)) ||
         (polygon_tools_fixture() && (frame == 29 || frame == 31)) ||
-        (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
+        (retopo_tools_fixture() && (frame == 38 || frame == 41 || frame == 44 || frame == 47 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 23 || frame == 40 || frame == 43)) ||
         (history_selection_fixture() && (frame == 48 || frame == 65 || frame == 67 || frame == 80 ||
@@ -3085,6 +3085,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 23 || frame == 34 || frame == 39)) ||
         (polygon_tools_fixture() && frame == 33) ||
+        (retopo_tools_fixture() && (frame == 44 || frame == 46)) ||
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||
         (cut_tray_fixture() && (frame == 33 || frame == 40)) ||
         (node_cut_fixture() && (frame == 64 || frame == 67 || frame == 71 || frame == 76)) ||

@@ -25,6 +25,15 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Polygon and retopology drafts expose named, paged checkpoints in History.
+Release on a checkpoint card to jump directly to it, then jump forward to
+restore the authored draft. The worker publishes only the chosen endpoint.
+Closing and remounting History preserves its browsed page on either hand.
+The Arc A770 Release passed 112 selected checks, including 51
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs rendered the same
+checkpoint highlights and saved and reopened byte-identical projects.
+[Draft History evidence](validation/spatial-topology-history-20261210.json)
+
 After **Apply polygons** or **Apply patch**, closing and remounting Functions
 on either controller recovers the pending worker's progress and controls.
 **Cancel work** keeps the polygon draft and disarms its queued Save. A patch

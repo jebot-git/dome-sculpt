@@ -226,7 +226,8 @@ PolygonWorkspace::PolygonWorkspace(
 PolygonWorkspace::Snapshot PolygonWorkspace::decorate(Snapshot next,
                                                       bool can_undo,
                                                       bool can_redo,
-                                                      bool moving) const {
+                                                      bool moving,
+                                                      std::string_view history_label) const {
   if (current_.view->revision == UINT64_MAX)
     throw std::overflow_error("Polygon workspace revisions exhausted");
   auto view = std::make_shared<PolygonView>(*next.view);
@@ -235,6 +236,7 @@ PolygonWorkspace::Snapshot PolygonWorkspace::decorate(Snapshot next,
   view->can_undo = can_undo;
   view->can_redo = can_redo;
   view->moving = moving;
+  if (!history_label.empty()) view->history_label = history_label;
   next.view = std::move(view);
   return next;
 }
@@ -450,7 +452,17 @@ void PolygonWorkspace::trim_history() {
   while (undo_.size() > 128)
     undo_.pop_front();
 }
-void PolygonWorkspace::commit(Snapshot next, Snapshot before) {
+TopologyHistory PolygonWorkspace::history() const {
+  TopologyHistory history;
+  history.current = undo_.size();
+  history.states.reserve(undo_.size() + redo_.size() + 1);
+  for (const auto &state : undo_) history.states.push_back(state.view->history_label);
+  history.states.push_back(view().history_label);
+  for (auto i = redo_.rbegin(); i != redo_.rend(); ++i) history.states.push_back(i->view->history_label);
+  return history;
+}
+
+void PolygonWorkspace::commit(Snapshot next, Snapshot before, PolygonOperation operation) {
   size_t components = before.view->topology->vertices().size() +
                       before.view->topology->edges().size();
   for (auto &face : before.view->topology->faces()) {
@@ -474,7 +486,20 @@ void PolygonWorkspace::commit(Snapshot next, Snapshot before) {
   }
   if (components > maximum_history_components_)
     throw std::length_error("Polygon edit exceeds its Undo resource budget");
-  next = decorate(std::move(next), true, false, false);
+  std::string_view label;
+  switch (operation) {
+  case PolygonOperation::Move: label = "Move selection"; break;
+  case PolygonOperation::Extrude: label = "Extrude faces"; break;
+  case PolygonOperation::Inset: label = "Inset faces"; break;
+  case PolygonOperation::Bridge: label = "Bridge edges"; break;
+  case PolygonOperation::Dissolve: label = "Dissolve selection"; break;
+  case PolygonOperation::Weld: label = "Weld vertices"; break;
+  case PolygonOperation::CutEdges: label = "Subdivide edges"; break;
+  case PolygonOperation::ConnectVertices: label = "Connect vertices"; break;
+  case PolygonOperation::DeleteFaces: label = "Delete faces"; break;
+  case PolygonOperation::FlipFaces: label = "Flip faces"; break;
+  }
+  next = decorate(std::move(next), true, false, false, label);
   undo_.push_back(
       std::move(before)); // Last allocation before authority changes.
   static_assert(std::is_nothrow_move_assignable_v<Snapshot>);
@@ -507,7 +532,7 @@ void PolygonWorkspace::apply(PolygonOperation operation, Vec3 delta,
   auto next = prepare(std::move(*result.replacement), *current_.view->selection,
                       limits, std::move(colors));
   auto recorded=std::make_shared<PolygonView>(*next.view);record_replay(*recorded,*current_.view,edit);next.view=std::move(recorded);
-  commit(std::move(next), current_);
+  commit(std::move(next), current_, operation);
 }
 void PolygonWorkspace::apply_affine(const AffineTransform &world,
                                     PolygonOperation operation,float amount,
@@ -532,7 +557,7 @@ void PolygonWorkspace::apply_affine(const AffineTransform &world,
   auto local=PolygonAffineAccess::returned(std::move(*result.replacement),source,placed,frame,limits);
   auto next=prepare(std::move(local),*current_.view->selection,limits,std::move(colors));
   auto recorded=std::make_shared<PolygonView>(*next.view);record_replay(*recorded,*current_.view,edit,world);next.view=std::move(recorded);
-  commit(std::move(next),current_);
+  commit(std::move(next),current_,operation);
 }
 void PolygonWorkspace::begin_move() {
   if (gesture_)
@@ -582,7 +607,7 @@ void PolygonWorkspace::end_move(bool accept, const PolygonLimits &limits) {
       auto next = prepare(std::move(*result.replacement),
                           *before.view->selection, limits, std::move(colors));
       auto recorded=std::make_shared<PolygonView>(*next.view);record_replay(*recorded,*before.view,edit);next.view=std::move(recorded);
-      commit(std::move(next), before);
+      commit(std::move(next), before, PolygonOperation::Move);
       gesture_.reset();
       return;
     }

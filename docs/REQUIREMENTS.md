@@ -8,6 +8,11 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+Polygon and retopology drafts expose paged History cards named for their
+operations. A release on the same card jumps directly to its retained state
+as one worker publication. Releasing away or changing the draft while the
+card is held cancels the jump. The accepted project retains its own History.
+[Draft History evidence](validation/spatial-topology-history-20261210.json)
 Functions can close and reopen on either controller during a mounted polygon
 or retopology Apply. The reopened tray verifies the same draft, document and
 editing target. Cancel preserves the polygon draft and the open project file.

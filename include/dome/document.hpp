@@ -751,6 +751,7 @@ private:
     std::optional<AffineTransform> world; // True metric/pointer frame, including held/XR placement.
     float radius = .015f, amount = .01f, maximum = 100;
     unsigned cuts = 1;
+    size_t history_steps = 1;
     bool accept = false, convert_source = false, additive = false;
   };
   mutable std::mutex polygon_mutex_;
@@ -786,6 +787,7 @@ private:
     Vec3 point{};
     float snap_mm = 50;
     bool coalescible = false;
+    size_t history_steps = 1;
   };
   struct RetopoAcceptance {
     enum class Admission { Pending, Accepted, Rejected };
@@ -820,7 +822,7 @@ private:
   bool retopology_source_matches_locked() const;
   void end_retopology_locked(bool);
   void cancel_retopology_locked();
-  void queue_retopology_locked(RetopoAction, Vec3 = {}, bool coalescible = false);
+  void queue_retopology_locked(RetopoAction, Vec3 = {}, bool coalescible = false, size_t history_steps = 1);
   void retopo_loop();
   std::optional<UvWorkspace> uv_;
   uint64_t uv_session_ = 0;

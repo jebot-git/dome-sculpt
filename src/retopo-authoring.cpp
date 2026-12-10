@@ -532,6 +532,16 @@ RetopoWorkspace::RetopoWorkspace(const Scene &scene, const std::function<bool()>
   view_.topology->validate(cancelled);
   original_ = view_.topology;
 }
+TopologyHistory RetopoWorkspace::history() const {
+  TopologyHistory history;
+  history.current = undo_.size();
+  history.states.reserve(undo_.size() + redo_.size() + 1);
+  for (const auto &state : undo_) history.states.push_back(state.history_label);
+  history.states.push_back(view_.history_label);
+  for (auto i = redo_.rbegin(); i != redo_.rend(); ++i) history.states.push_back(i->history_label);
+  return history;
+}
+
 void RetopoWorkspace::remember(RetopoView before) {
   undo_.push_back(std::move(before));
   size_t entries = 0;
@@ -549,7 +559,10 @@ void RetopoWorkspace::remember(RetopoView before) {
 void RetopoWorkspace::finish_gesture(bool cancel) {
   if (!gesture_) return;
   if (cancel) view_ = std::move(*gesture_);
-  else if (gesture_->topology != view_.topology) remember(*gesture_);
+  else if (gesture_->topology != view_.topology) {
+    remember(*gesture_);
+    view_.history_label = gesture_->extruding ? "Extrude edge" : gesture_->moving ? "Move points" : "Place point";
+  }
   gesture_.reset(); moving_vertex_ = 0; sampled_ = false;
 }
 void RetopoWorkspace::edit(RetopoAction action, Vec3 point, float snap_mm,
@@ -730,7 +743,21 @@ void RetopoWorkspace::edit(RetopoAction action, Vec3 point, float snap_mm,
     auto next_topology = changed ? std::make_shared<const RetopoMesh>(std::move(draft)) : view_.topology;
     if (extrusion_sample && sampled_ && dot(point - extrude_anchor_, point - extrude_anchor_) == 0)
       next_topology = gesture_->topology;
-    if (action != RetopoAction::Sample && changed) remember(std::move(before));
+    if (action != RetopoAction::Sample && changed) {
+      remember(std::move(before));
+      switch (action) {
+      case RetopoAction::BridgeEdges: view_.history_label = "Bridge edges"; break;
+      case RetopoAction::Face: view_.history_label = "Make face"; break;
+      case RetopoAction::Wire: view_.history_label = "Make edge"; break;
+      case RetopoAction::Seam: view_.history_label = "Toggle seam"; break;
+      case RetopoAction::SubdivideEdge: view_.history_label = "Subdivide edge"; break;
+      case RetopoAction::Pin: view_.history_label = "Toggle pins"; break;
+      case RetopoAction::Delete: view_.history_label = "Delete points"; break;
+      case RetopoAction::Relax: view_.history_label = "Relax patch"; break;
+      case RetopoAction::Snap: view_.history_label = "Project points"; break;
+      default: break;
+      }
+    }
     view_.topology = std::move(next_topology);
     view_.selected = std::move(selected);
     if (view_.selected.size() != 2) view_.extruding = false;

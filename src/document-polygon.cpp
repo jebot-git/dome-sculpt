@@ -680,10 +680,10 @@ void Document::polygon_loop() {
           candidate->clear_selection(limits);
           break;
         case PolygonAction::Undo:
-          candidate->undo();
+          for (size_t step = 0; step < job.history_steps; ++step) candidate->undo();
           break;
         case PolygonAction::Redo:
-          candidate->redo();
+          for (size_t step = 0; step < job.history_steps; ++step) candidate->redo();
           break;
         case PolygonAction::Extrude:
           if(job.world)candidate->apply_affine(*job.world,PolygonOperation::Extrude,job.amount,1,limits);
@@ -758,6 +758,7 @@ void Document::polygon_loop() {
       }
       checkpoint();
       auto view = std::make_shared<PolygonView>(candidate->view());
+      view->history = std::make_shared<const TopologyHistory>(candidate->history());
       std::optional<Scene> prepared;
       std::shared_ptr<const Scene> endpoint;
       bool global_change = false;
@@ -916,6 +917,7 @@ void Document::polygon_loop() {
           auto view = workspace && session == job.session
                           ? std::make_shared<PolygonView>(workspace->view())
                           : std::make_shared<PolygonView>(*state_.polygon);
+          view->history = state_.polygon->history;
           view->busy = polygon_pending_ != 0;
           view->committing = polygon_accepting_;
           view->error = error.what();

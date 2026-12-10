@@ -172,7 +172,7 @@ bool Document::retopology_source_matches_locked() const {
       object_editable_locked(retopo_source_.object);
 }
 
-void Document::queue_retopology_locked(RetopoAction action, Vec3 point, bool coalescible) {
+void Document::queue_retopology_locked(RetopoAction action, Vec3 point, bool coalescible, size_t history_steps) {
   if (!state_.retopology || !state_.retopology->source || retopo_accepting_)
     throw std::logic_error("Wait for the retopology source before editing");
   std::lock_guard lock(retopo_mutex_);
@@ -186,7 +186,7 @@ void Document::queue_retopology_locked(RetopoAction action, Vec3 point, bool coa
   const size_t limit = action == RetopoAction::EndGesture || action == RetopoAction::CancelGesture ? 256 : 254;
   if (!replace && queued_retopo_cost(retopo_jobs_) >= limit)
     throw std::length_error("Retopology input queue is full");
-  RetopoStep step{action,point,retopo_snap_mm_,coalescible};
+  RetopoStep step{action,point,retopo_snap_mm_,coalescible,history_steps};
   if (replace) a.steps.back() = std::move(step);else a.steps.push_back(std::move(step));
   if (!a.counted) {++retopo_pending_;a.counted = true;}
   state_.retopology = std::move(view);
@@ -358,7 +358,8 @@ void Document::retopo_loop() {
       }
       if (job.acceptance && job.acceptance->input_batch)
         for (const auto &step : job.acceptance->steps)
-          candidate->edit(step.action,step.point,step.snap_mm,cancelled);
+          for (size_t i = 0; i < step.history_steps; ++i)
+            candidate->edit(step.action,step.point,step.snap_mm,cancelled);
       if (job.action) candidate->edit(*job.action, job.point, job.snap_mm, cancelled);
       if (job.accept) {
         if (!job.acceptance) throw std::logic_error("Retopology acceptance lost its ordered asset owner");
@@ -366,6 +367,7 @@ void Document::retopo_loop() {
         if (candidate->view().topology->faces().empty()) throw std::logic_error("Make at least one face before applying the patch");
       }
       if (!job.accept && cancelled()) continue;
+      auto history = std::make_shared<const TopologyHistory>(candidate->history());
       std::lock_guard lock(model_mutex_);
       if (obsolete() || !state_.retopology) continue;
       if (!retopology_source_matches_locked()) {
@@ -375,6 +377,7 @@ void Document::retopo_loop() {
       retired = true;
       if (cancelled()) continue;
       auto view = std::make_shared<RetopoView>(candidate->view());
+      view->history = std::move(history);
       view->session = job.session;
       view->busy = retopo_pending_ != 0; view->committing = retopo_accepting_; view->snap_mm = retopo_snap_mm_;
       const auto previous = state_.retopology;
@@ -425,6 +428,7 @@ void Document::retopo_loop() {
       try {
         auto view = workspace && session == job.session ? std::make_shared<RetopoView>(workspace->view())
                                                        : std::make_shared<RetopoView>(*state_.retopology);
+        view->history = state_.retopology->history;
         view->session = job.session;
         view->error = e.what(); view->busy = retopo_pending_ != 0; view->committing = retopo_accepting_;
         state_.retopology = std::move(view); state_.error = e.what(); publish_locked();

@@ -669,7 +669,31 @@ void Document::update_spatial_history_locked() {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
   auto &timeline = view.history;
-  if (view.draft.kind != Draft::None) return;
+  if (timeline.draft != view.draft) {
+    timeline = {};
+    timeline.draft = view.draft;
+  }
+  if (view.draft.kind != Draft::None) {
+    const auto &polygon = state_.polygon;
+    const auto &retopology = state_.retopology;
+    timeline.draft_history = polygon ? polygon->history : retopology ? retopology->history : nullptr;
+    timeline.draft_ready = timeline.draft_history && !state_.asset_busy && !action_active_locked() &&
+        (polygon ? !polygon->busy : !retopology->busy);
+    const auto &draft = timeline.draft_history;
+    if (!draft) return;
+    const auto total = draft->states.size();
+    timeline.pages = (total + history_page_size - 1) / history_page_size;
+    if (timeline.draft_follow_current) timeline.page = draft->current / history_page_size;
+    timeline.page = std::min(timeline.page, timeline.pages - 1);
+    const auto start = timeline.page * history_page_size;
+    timeline.count = std::min(history_page_size, total - start);
+    for (size_t i = 0; i < timeline.count; ++i) {
+      const auto index = start + i;
+      timeline.cards[i] = {.content = index, .steps = int(index) - int(draft->current),
+                           .target = {}, .draft_edit = draft->states[index]};
+    }
+    return;
+  }
   if (const auto &target = timeline.return_graph) {
     const auto object = std::ranges::find(scene_.objects(), view.object_nodes.object, &SculptObject::id);
     if (target->active_object != scene_.active().id || object == scene_.objects().end() ||
@@ -2017,6 +2041,7 @@ void Document::dismiss_spatial_workspace_locked() {
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
+    .history_follow_draft = history.draft_follow_current,
     .remesh_work = view.page == Page::Remesh && view.remesh.back == Page::Nodes && view.remesh.busy
         ? view.remesh.work : std::weak_ptr<const AssetWork>{}
   };
@@ -2034,6 +2059,8 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   view.selection_tray.multi = location->selection_multi;
   if (location->content == content_) {
     view.history.page = location->history_page;
+    view.history.draft = view.draft;
+    view.history.draft_follow_current = location->history_follow_draft;
     view.history.branch_page = location->branch_page;
     view.history.show_branches = location->show_branches;
     view.history.open_branch = location->branch;
@@ -3117,10 +3144,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->history.press) {
     const auto pressed = *view->history.press;
     const auto &pointer = frame.hands[pressed.pointer];
+    auto &timeline = view->history;
     if (!tracked_controller(pointer) || !pointer.tracked.aimValid ||
-        pressed.source != spatial_workspace_source_locked()) view->history.press.reset();
+        pressed.source != spatial_workspace_source_locked() ||
+        (pressed.draft_history && (!timeline.draft_ready || timeline.draft_history != pressed.draft_history)))
+      timeline.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
-      auto &timeline = view->history;
       timeline.press.reset();
       if (view->hover[pressed.pointer] == pressed.hit) {
         if (pressed.branch_tip) {
@@ -3141,8 +3170,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         } else {
           const auto index = size_t(pressed.hit - first_slot) - history_first_card;
           if (index < timeline.count && timeline.cards[index].content == pressed.card.content) {
+            const auto steps = size_t(std::abs(pressed.card.steps));
+            const bool redo = pressed.card.steps > 0;
             timeline.page = history_follow_current;
-            undo_locked(pressed.card.steps > 0, size_t(std::abs(pressed.card.steps)));
+            timeline.draft_follow_current = true;
+            if (view->draft.kind == Draft::Polygon) {
+              PolygonJob job;
+              job.action = redo ? PolygonAction::Redo : PolygonAction::Undo;
+              job.history_steps = steps;
+              queue_polygon_locked(std::move(job));
+            } else if (view->draft.kind == Draft::Retopology) {
+              queue_retopology_locked(redo ? RetopoAction::Redo : RetopoAction::Undo, {}, false, steps);
+            } else undo_locked(redo, steps);
           }
         }
       }
@@ -3834,16 +3873,19 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         }
       } else if (slot < history_first_card) {
         timeline.page = history_follow_current;
-        if (slot != 1 && (!state_.retopology || !state_.retopology->busy))
+        timeline.draft_follow_current = true;
+        if (slot != 1 && (!state_.retopology || !state_.retopology->busy) &&
+            (!timeline.draft_history || timeline.draft_ready))
           command = slot == 0 ? SpatialCommand::Undo : SpatialCommand::Redo;
       } else if (slot == history_older) {
-        if (timeline.page) --timeline.page;
+        if (timeline.page) { --timeline.page; timeline.draft_follow_current = false; }
       } else if (slot == history_newer) {
-        if (timeline.page + 1 < timeline.pages) ++timeline.page;
+        if (timeline.page + 1 < timeline.pages) { ++timeline.page; timeline.draft_follow_current = false; }
       } else if (slot - history_first_card < timeline.count) {
         const auto card = timeline.cards[slot - history_first_card];
-        if (card.steps)
-          timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action};
+        if (card.steps && (!timeline.draft_history || timeline.draft_ready))
+          timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action, 0,
+                                        timeline.draft_history};
       }
       break;
     }

@@ -2,6 +2,7 @@
 #pragma once
 #include "retopo.hpp"
 #include "scene.hpp"
+#include "topology-history.hpp"
 namespace dome {
 // Persistent editable topology. The source reference may outlive its object;
 // exported display triangles do not replace these stable records.
@@ -27,6 +28,8 @@ struct RetopoView {
   bool extruding = false;
   float snap_mm = 50;
   std::string error;
+  std::string_view history_label = "Initial draft";
+  std::shared_ptr<const TopologyHistory> history;
 };
 // Worker-owned workspace. Frontends publish only immutable views, enqueue
 // bounded samples and never perform topology/projection/triangulation work.
@@ -34,6 +37,7 @@ class RetopoWorkspace {
 public:
   explicit RetopoWorkspace(const Scene &, const std::function<bool()> & = {});
   const RetopoView &view() const { return view_; }
+  TopologyHistory history() const;
   uint64_t source_object() const { return source_object_; }
   void edit(RetopoAction, Vec3 = {}, float snap_mm = 50,
             const std::function<bool()> & = {});

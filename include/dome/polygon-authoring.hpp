@@ -4,6 +4,7 @@
 #include "mesh-processing.hpp"
 #include "polygon-color.hpp"
 #include "polygon.hpp"
+#include "topology-history.hpp"
 #include <deque>
 namespace dome {
 // Geometry operation data, not a material/paint authority. Persistent immutable
@@ -35,6 +36,8 @@ struct PolygonView {
   bool moving = false, busy = false, committing = false;
   std::string error;
   std::shared_ptr<const PolygonReplayNode> replay;
+  std::string_view history_label = "Initial draft";
+  std::shared_ptr<const TopologyHistory> history;
   bool replay_complete=true;
 };
 // Worker-owned component workspace. All snapshots own immutable geometry and
@@ -45,6 +48,7 @@ public:
   PolygonWorkspace(PolygonMesh, std::shared_ptr<const PolygonColorField>,
                    const PolygonLimits &);
   const PolygonView &view() const { return *current_.view; }
+  TopologyHistory history() const;
   void mode(PolygonSelectionMode, const PolygonLimits & = {});
   void select(PolygonId, bool additive = false, bool toggle = false,
               const PolygonLimits & = {});
@@ -87,9 +91,10 @@ private:
   size_t maximum_history_components_ = 8'000'000;
   Snapshot prepare(PolygonMesh, PolygonSelection, const PolygonLimits &,
                    std::shared_ptr<const PolygonColorField> = {}) const;
-  Snapshot decorate(Snapshot, bool can_undo, bool can_redo, bool moving) const;
+  Snapshot decorate(Snapshot, bool can_undo, bool can_redo, bool moving,
+                    std::string_view history_label = {}) const;
   void selection(PolygonSelection, const PolygonLimits &);
-  void commit(Snapshot, Snapshot before);
+  void commit(Snapshot, Snapshot before, PolygonOperation);
   void trim_history();
 };
 } // namespace dome

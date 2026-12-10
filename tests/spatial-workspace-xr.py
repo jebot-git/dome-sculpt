@@ -709,7 +709,7 @@ wait_frames = sum(state.get(key, 0) for key in (
     'shape_weight_wait_frames', 'uv_handoff_wait_frames',
     'node_delete_wait_frames', 'sculpt_mask_wait_frames'))
 if retopo_tools:
-    assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
+    assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '47', '50', '58'), True)
 physical_frames = frames + wait_frames
 assert state['frames_ended'] == physical_frames
 assert state['stereo_submissions'] == physical_frames - frames // 7 - 1
@@ -1141,6 +1141,11 @@ for eye in ('0', '1'):
             assert moving != before and abs(moving['pixels'] - settled['pixels']) < 20, (eye, poses)
             before = settled
     if retopo_tools:
+        initial = (.052, .665, .104, .679)
+        face = (.368, .770, .420, .784)
+        assert panel_accent(41, eye, *face) > 30 and panel_accent(41, eye, *initial) < 10
+        assert panel_accent(44, eye, *initial) > 30 and panel_accent(44, eye, *face) < 10
+        assert panel_accent(47, eye, *face) > 30 and panel_accent(47, eye, *initial) < 10
         version, size, maximum, rgb = (output / f'runtime.json.tools-38-{eye}.ppm').read_bytes().split(b'\n', 3)
         assert version == b'P6' and size == b'1024 1024' and maximum == b'255'
         # The synthetic patch crosses the Tools buttons in both eyes. Its green
