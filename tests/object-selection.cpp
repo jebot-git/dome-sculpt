@@ -510,12 +510,11 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
    hand.tracked.squeeze = 1; input.send();
    hand.joystick = true; input.send();
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
-   click(tab(4)); click(materials_tab);
  };
  const auto nodes = [&] { return doc.frame().state->workspace.value().object_nodes; };
  const auto choose = [&](size_t row) { click(object_node_tile(row)); };
  const auto control = [&](size_t row) { click(object_node_control_tile(Page::Materials, row)); };
- mount();
+ mount(); click(tab(4)); click(materials_tab);
  check(doc.frame().state->workspace->page == Page::Materials && nodes().pages == 2 &&
        nodes().object == primary && nodes().nodes[0].detail == "PBR / 64 px",
        "The selected mesh opens the native material fields with their model and resolution");
@@ -603,6 +602,11 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  click(node_document_tile(Page::Layers, 2)); doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == converted.encode() && doc.frame().state->workspace->page == Page::Layers &&
        nodes().object == reference && !nodes().editable, "Save in Layers writes the project without redirecting the locked inspector");
+ click(close_tab); mount();
+ check(doc.frame().state->workspace->page == Page::Layers && nodes().object == reference &&
+       nodes().field == 7 && nodes().nodes[1].name == "Reference ink" && !nodes().editable &&
+       doc.copy_scene().encode() == converted.encode(),
+       "Reopening Layers keeps the inspected field of a locked mesh without changing the editable object");
  click(tab(4));
  const auto scene_after_save = doc.frame().state;
  const auto &after_save_graph = scene_after_save->workspace->graph;
@@ -615,7 +619,7 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  check(!doc.frame().state->workspace && doc.copy_scene().encode() == converted.encode(),
        "Losing the tray hand while the other hand edits retires the return point");
  doc.cancel_spatial_menu(); input.send(); input.send();
- mount(); control(2);
+ mount(); click(tab(4)); click(materials_tab); control(2);
  doc.replace(source); input.send(); input.send();
  check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::None &&
        doc.copy_scene().encode() == source.encode(), "Replacing the document retires its suspended tray");
@@ -722,6 +726,10 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  click(projection_page_tile(true));
  const auto wanted = source.active().volume->layers()[7].id;
  check(layers().page == 1 && layers().nodes[1].id == wanted, "The second page exposes the real sculpt layer IDs");
+ click(close_tab); mount();
+ check(doc.frame().state->workspace->page == Page::Layers && layers().page == 1 && layers().nodes[1].id == wanted &&
+       layers().active == source.active().volume->active_layer(),
+       "Reopening a browsed Layers page does not jump back to the untouched active layer");
  aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
  check(layers().press && layers().press->node == wanted, "The card press captures its stable layer ID");
  aim(object_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
@@ -1564,12 +1572,24 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
        "Children displays the selected joint's immediate hierarchy");
  click(object_node_tile(0));
  check(graph().active == 3 && graph().joints.parent == 7, "The child becomes the actual active rig joint");
+ click(close_tab); mount(1);
+ check(doc.frame().state->workspace->owner == 1 && doc.frame().state->workspace->page == Page::Joints &&
+       graph().joints.scope == 7 && graph().active == 3 && graph().count == 1 && !graph().press &&
+       doc.copy_scene().encode() == base,
+       "Reopening on the other hand keeps the joint branch and focused child with a fresh press state");
  click(joint_parent_tile);
  check(graph().active == 7 && graph().page == 1 && !graph().joints.scope,
        "Parent returns to its real card on the other page");
  click(joint_children_tile); click(object_node_tile(0)); click(joint_all_tile);
  check(graph().active == 3 && graph().page == 0 && !graph().joints.scope,
        "All joints preserves the chosen joint and reveals its original page");
+ click(joint_parent_tile); click(joint_children_tile); click(object_node_tile(0));
+ click(close_tab);
+ doc.object_visibility(source.objects()[2].id, false);
+ mount();
+ check(doc.frame().state->workspace->page == Page::Joints && !graph().joints.scope && graph().active == 3 &&
+       graph().pages == 2 && !graph().press, "An edit while closed rebuilds the joint browse context from the live rig");
+ doc.object_visibility(source.objects()[2].id, true);
  click(joint_parent_tile);
  control(0);
  check(doc.frame().state->controls.parameter == VrParameter::RigRotation &&

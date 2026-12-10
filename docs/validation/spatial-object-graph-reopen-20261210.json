@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-10",
+  "baseline": "5030165ec8727a55912d08bb1cdcd06bc4df388f",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "dbf4b6289159b6ea2869fc7119aed84127ca855b93d39a76ccb064e6b84070db",
+  "synthetic_runtime_sha256": "5d8ace26f02a443034b5a92df4c2909de669d7e3a9f0dc04f1666bd4b8600900",
+  "native_helper_sha256": "20e422f6b9e8ac0802511a6e1db80b983d88598bfc0c68e9f7ae8453bbba8614",
+  "native_uhd_770": {
+    "checks_passed": {
+      "joint-nodes": 49,
+      "layer-nodes": 65,
+      "material-nodes": 25
+    },
+    "coverage": [
+      "Reopen a browsed sculpt Layers page with its untouched active layer retained.",
+      "Reopen the inspected material field of a locked mesh with its edit restrictions intact.",
+      "Reopen a joint branch on the other controller with the same child and fresh trigger state. A content change while closed rebuilds the joint browse context from the live rig."
+    ]
+  },
+  "scoped_host_sanitizers": {
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": {
+      "joint-nodes": 49,
+      "layer-nodes": 65,
+      "material-nodes": 25
+    },
+    "instrumented_sources": [
+      "src/document-workspace.cpp",
+      "tests/object-selection.cpp"
+    ],
+    "executable_sha256": "8147fa0723f6dc542fa4c2843b9a0f13c54095e2be337693334c133d95aa04df",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The joint replay matched 12 allocations totaling 312460 bytes and the layer replay matched four totaling 72672 bytes."
+  },
+  "arc_a770_release": {
+    "ctest_cases_passed": 89,
+    "hardware_rendered_synthetic_openxr_cases": 43,
+    "scope": "Registered spatial tray and authoring checks, object selection and mounted texture paint. The software OpenGL rendering reference is outside this GPU Release run."
+  },
+  "openxr": {
+    "test": "spatial-joint-nodes-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "branch_heading_pixels_before_close": [
+        164,
+        153
+      ],
+      "tray_backing_pixels_while_closed": [
+        0,
+        0
+      ],
+      "branch_heading_pixels_after_reopen": [
+        164,
+        153
+      ],
+      "active_child_accent_pixels_before_close": [
+        135,
+        150
+      ],
+      "active_child_accent_pixels_after_reopen": [
+        135,
+        150
+      ],
+      "scope_matches_after_reopen": true,
+      "parent_leaves_scope": true
+    },
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "branch_heading_pixels_before_close": [
+        164,
+        153
+      ],
+      "tray_backing_pixels_while_closed": [
+        0,
+        0
+      ],
+      "branch_heading_pixels_after_reopen": [
+        164,
+        153
+      ],
+      "active_child_accent_pixels_before_close": [
+        135,
+        150
+      ],
+      "active_child_accent_pixels_after_reopen": [
+        135,
+        150
+      ],
+      "scope_matches_after_reopen": true,
+      "parent_leaves_scope": true
+    },
+    "uhd_770_baseline": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "branch_heading_pixels_before_close": [
+        164,
+        153
+      ],
+      "tray_backing_pixels_while_closed": [
+        0,
+        0
+      ],
+      "branch_heading_pixels_after_reopen": [
+        127,
+        120
+      ],
+      "active_child_accent_pixels_before_close": [
+        135,
+        150
+      ],
+      "active_child_accent_pixels_after_reopen": [
+        0,
+        0
+      ],
+      "scope_matches_after_reopen": false,
+      "parent_leaves_scope": false
+    },
+    "coverage": "After painting and saving the Wrist influence, open Children of Wrist, select Hand, close the tray, reopen it and return to Wrist with Parent. Both eyes measure the same scoped heading and active Hand card across reopen.",
+    "baseline_countercheck": "Reopening shows the full joint graph and loses the scoped Hand card from the first slot.",
+    "saved_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+    "saved_archive_comparison": "The motion and save replay produces byte-identical native projects on both GPUs and on the baseline."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands."
+}

@@ -58,9 +58,9 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection else 129 if shape_nodes else 102 if paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection else 129 if shape_nodes else 102 if paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray or joint_nodes else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
-    joint_nodes or material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
+    material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
@@ -649,7 +649,7 @@ samples = {
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74, 92, 97, 108, 117),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
-    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66),
+    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66, 74, 85, 88),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'material-membership': (6, 13, 18, 20, 24, 30, 33, 40, 46, 53, 60),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
@@ -733,6 +733,13 @@ for eye in ('0', '1'):
             'Tools remains mounted before, during and after the stroke')
         wrist, tools, returned = (images[frame][eye]['node_cards_backing_pixels'] for frame in ('24', '54', '66'))
         assert abs(wrist - returned) < 128 and abs(wrist - tools) > 500, (eye, wrist, tools, returned)
+        branch, reopened, parent = (images[frame][eye] for frame in ('74', '85', '88'))
+        assert images['79'][eye]['backing_pixels'] < branch['backing_pixels'] / 2, 'The tray must close before reopening'
+        assert branch['joint_heading_pixels'] > 35 and branch['joint_heading'] == reopened['joint_heading'], (
+            'Reopen must retain the scoped joint branch', eye, branch, reopened)
+        assert branch['joint_child_accent_pixels'] > 25 and reopened['joint_child_accent_pixels'] > 25, (
+            'Reopen must retain the active child joint', eye, branch, reopened)
+        assert parent['joint_heading'] != reopened['joint_heading'], 'Parent must return to the full joint graph'
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame not in (41, 51, 54)]
         images = state['workspace_images']

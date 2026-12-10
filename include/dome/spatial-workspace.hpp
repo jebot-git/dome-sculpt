@@ -674,7 +674,13 @@ struct TrayLocation {
   uint64_t generation, active_object, content;
   std::optional<NodeKey> node;
   std::optional<uint64_t> children_of;
-  uint64_t object_node;
+  struct ObjectGraph {
+    uint64_t object, active;
+    size_t page;
+    uint32_t field, inspected_joint;
+    std::optional<uint32_t> inspected_material, joint_scope;
+    bool paint;
+  } object_graph;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   TransformMode transform_mode;

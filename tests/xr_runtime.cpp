@@ -345,6 +345,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
   if (!right_hand) return node_navigation_fixture() && step == 35;
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
+      (joint_nodes_fixture() && step == 81) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
@@ -866,6 +867,10 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 36: return {{.50f, .753f}};  // Paint weights
     case 58: return {{.82f, .926f}};  // Save directly from mounted Tools
     case 64: return {{.125f, .075f}}; // Return to Wrist in Joints
+    case 68: return {{.88f, .34f}};   // Children of Wrist
+    case 72: case 73: return {{.18f, .498f}}; // Focus Hand within the branch
+    case 76: return {{.90f, .075f}};  // Close the tray
+    case 86: return {{.12f, .34f}};   // Parent after reopening the tray
     default: return {};
     }
   }
@@ -1794,7 +1799,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 47 || frame == 57 || frame == 62 || frame == 66 || frame == 71 || frame == 75
       : joint_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
-        frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66
+        frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
+        frame == 74 || frame == 79 || frame == 85 || frame == 88
       : material_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 33 || frame == 37 || frame == 40 || frame == 50 || frame == 53
@@ -1899,8 +1905,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
-    if (shape_nodes_fixture() && (frame == 108 || frame == 117)) {
-      // Capture the History heading above the timeline, clear of the cards and pointer.
+    const bool captures_joint_heading = joint_nodes_fixture() && (frame == 74 || frame == 85 || frame == 88);
+    if ((shape_nodes_fixture() && (frame == 108 || frame == 117)) || captures_joint_heading) {
+      // Capture the panel heading above the cards, clear of the pointer.
       const auto perspective = .69f * std::tan(.6f);
       const float eye = s->eye ? -.032f : .032f;
       const auto x = [&](float u) { return int(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective)); };
@@ -1914,8 +1921,19 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
           glyph_pixels += bright;
           heading = (heading ^ bright) * 1099511628211ull;
         }
-      image["history_heading"] = heading;
-      image["history_heading_pixels"] = glyph_pixels;
+      image[captures_joint_heading ? "joint_heading" : "history_heading"] = heading;
+      image[captures_joint_heading ? "joint_heading_pixels" : "history_heading_pixels"] = glyph_pixels;
+      if (captures_joint_heading) {
+        // The Hand card is the only child in this branch and occupies the first slot.
+        unsigned accent = 0;
+        for (int row = y(.516f); row < y(.48f); ++row)
+          for (int col = x(.066f); col < x(.088f); ++col) {
+            const auto at = (size_t(row) * s->width + col) * 4;
+            if (displayed(bytes[at]) < 150 && displayed(bytes[at + 1]) > 130 && displayed(bytes[at + 2]) > 220)
+              ++accent;
+          }
+        image["joint_child_accent_pixels"] = accent;
+      }
     }
     const bool captures_history_target = history_branches_fixture() && frame == 23;
     const bool captures_live_selection = history_selection_fixture() && frame == 48;
@@ -2921,7 +2939,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66 || frame == 85 || frame == 93 || frame == 104)) ||
         (shape_nodes_fixture() && (frame == 23 || (frame >= 106 && frame <= 109) || (frame >= 115 && frame <= 118))) ||
         (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49 || frame == 65 || frame == 69 || frame == 78)) ||
-        (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
+        (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73)) ||
         (material_nodes_fixture() && (frame == 23 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (material_membership_fixture() && (frame == 23 || frame == 32 || frame == 35 ||
                                            frame == 44 || frame == 49 || frame == 56)) ||

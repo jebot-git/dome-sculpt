@@ -52,6 +52,9 @@ painting starts only after arming the brush again. Repeat after restoring
 an archived branch that uses the same layer ID.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
+Open the joint's children, select a child, close the tray, and mount it on
+the other hand. Check that the same branch and child are visible and **Parent**
+returns to the originating joint.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,
 save and return to its card. Duplicate a key, arm its brush and Undo with
 Tools mounted. Check that the restored key is named and must be armed before

@@ -118,13 +118,16 @@ Closing a tray to edit keeps its browsing location for the next open on
 either controller. Nodes remembers the focused branch, page and transform
 mode. Selection keeps its page and multi-select preference. History follows
 the current edit after an intervening change. A layer, material, shape or
-joint graph rebuilds its controls for the same object when the active mesh
-is unchanged. Choosing a brush also records the tray location. Temporary
-panels return to a browsing tray, and Plane Cut reopens its live draft in
-Functions. Each open gets fresh trigger state. Pending links, trigger
-confirmations and filename entries are discarded. Focus loss, tracking-space
-reset and project replacement clear the remembered location.
-[Tray reopening evidence](validation/spatial-tray-location-20261209.json)
+joint graph remembers its browsed page, inspected field and joint branch
+while the accepted scene stays the same. Reopening on either hand rebuilds
+the controls from the live object. If an edit changed the scene while the
+tray was closed, the graph starts from its current target. Choosing a brush
+also records the tray location. Temporary panels return to a browsing tray.
+Plane Cut reopens its live draft in Functions. Each open gets fresh trigger
+state. Pending links, trigger confirmations and filename entries are
+discarded. Focus loss, tracking-space reset and project replacement clear
+the remembered location.
+[Tray reopening evidence](validation/spatial-tray-location-20261209.json) · [Object graph reopening evidence](validation/spatial-object-graph-reopen-20261210.json)
 
 **Tools** has direct sliders for brush radius, sculpt mask strength, paint
 flow, weight strength, and target weight. The tray shows the controls for the

@@ -1917,11 +1917,13 @@ void Document::dismiss_spatial_workspace_locked() {
   const auto &view = *state_.workspace;
   const auto &graph = view.graph;
   const auto &history = view.history;
+  const auto &nodes = view.object_nodes;
   const TrayLocation location{
     .page = browsing_page(view), .draft = view.draft, .generation = state_.generation,
     .active_object = scene_.active().id, .content = content_, .node = graph.selected,
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
-    .object_node = view.object_nodes.object,
+    .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
+                     nodes.inspected_material, nodes.joints.scope, nodes.paint},
     .graph_page = graph.link ? graph.link->page : graph.page, .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
@@ -1951,8 +1953,24 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   restore_spatial_graph_location_locked(view.graph, *location);
   if (view.page == Page::Projection && location->active_object != scene_.active().id) view.page = Page::Tools;
   if (object_nodes_page(view.page)) {
-    if (location->active_object == scene_.active().id) view.object_nodes.object = location->object_node;
-    else view.page = Page::Nodes;
+    if (location->active_object != scene_.active().id) {
+      view.page = Page::Nodes;
+      return;
+    }
+    const auto &saved = location->object_graph;
+    auto &nodes = view.object_nodes;
+    nodes.object = saved.object;
+    // A different scene can reuse layer, field, or joint indices. Rebuild
+    // browsing from the live target when the accepted content changed.
+    if (location->content == content_) {
+      nodes.active = saved.active;
+      nodes.page = saved.page;
+      nodes.field = saved.field;
+      nodes.paint = saved.paint;
+      nodes.inspected_material = saved.inspected_material;
+      nodes.joints.inspected = saved.inspected_joint;
+      nodes.joints.scope = saved.joint_scope;
+    }
   }
 }
 

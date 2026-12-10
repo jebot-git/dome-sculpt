@@ -23,6 +23,10 @@ gestures and the acceptance of background work.
 A mounted tray can move to the other controller with its active page,
 graph operation and pending Save intact.
 [Tray handoff evidence](validation/spatial-tray-handoff-20261209.json)
+Closing and reopening an object graph preserves its browsed page, inspected
+material field and joint scope for the same accepted scene. The reopened
+tray derives edit permissions and gesture state from the live document.
+[Object graph reopening evidence](validation/spatial-object-graph-reopen-20261210.json)
 Mounted Tools opens the named layer stack for the active sculpt object or
 painted field. A layer card can hand its exact target to the mounted brush.
 [Layer-to-brush evidence](validation/spatial-layer-brush-20261209.json)
