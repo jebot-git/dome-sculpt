@@ -1141,6 +1141,7 @@ private:
   void update_spatial_projection_locked();
   void update_spatial_texture_sets_locked();
   void update_spatial_bake_locked();
+  void finish_spatial_bake_locked(const std::shared_ptr<AssetWork> &);
   void update_spatial_skin_locked();
   void update_spatial_rig_fit_locked();
   void update_spatial_remesh_locked();
@@ -1237,8 +1238,8 @@ private:
   std::vector<uint64_t> bake_cages_locked() const;
   bool bake_target_ready_locked() const;
   bool bake_donors_ready_locked(std::span<const uint64_t>) const;
-  void queue_bake_locked(std::span<const uint64_t>, ObjectBakeSettings, AssetSource = {});
-  void queue_clear_bake_locked(AssetSource = {});
+  void queue_bake_locked(std::span<const uint64_t>, ObjectBakeSettings, AssetSource = {}, std::shared_ptr<AssetWork> = {});
+  void queue_clear_bake_locked(AssetSource = {}, std::shared_ptr<AssetWork> = {});
   bool canonical_conversion_ready_locked() const;
   void queue_convert_bake_locked(AssetSource = {});
   void cancel_asset_work_locked();

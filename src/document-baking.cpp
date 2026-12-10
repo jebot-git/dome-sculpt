@@ -91,7 +91,8 @@ bool Document::bake_donors_ready_locked(std::span<const uint64_t> donors)const{
   return !donors.empty()&&donors.size()<=256&&
       std::ranges::all_of(donors,[&](auto id){return bake_source_eligible_locked(id);});
 }
-void Document::queue_bake_locked(std::span<const uint64_t> donors,ObjectBakeSettings settings,AssetSource expected){
+void Document::queue_bake_locked(std::span<const uint64_t> donors, ObjectBakeSettings settings, AssetSource expected,
+                                 std::shared_ptr<AssetWork> work) {
   if(detail::missing_bake_donor(donors)||settings.cage_object==unavailable_bake_object)
     throw std::logic_error("The saved bake source or cage is unavailable; select its replacement explicitly");
   if(!bake_target_ready_locked() || !bake_donors_ready_locked(donors))
@@ -116,7 +117,10 @@ void Document::queue_bake_locked(std::span<const uint64_t> donors,ObjectBakeSett
       (settings.prepare_colors||settings.prepare_normals))
     throw std::invalid_argument("Bake uses the existing material and normal basis for this target");
   auto lease=target.texture_sets?detail::capture_texture_set_stroke(scene_,target.id):nullptr;
-  auto report=std::make_shared<std::string>();auto work=std::make_shared<AssetWork>();
+  auto report = std::make_shared<std::string>();
+  if (!work) work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::BakeSurface;
+  if (target.texture_sets) work->edited_field = target.texture_sets->active();
   auto bake=[source,group,settings,report,work](Scene &scene,const auto &cancelled){
     const auto progress=[work](float p){work->progress.store(p);};
     auto result=group.empty()?bake_object(scene,source,settings,cancelled,progress):
@@ -136,11 +140,14 @@ void Document::bake_from_object(uint64_t source,ObjectBakeSettings settings,Asse
 void Document::bake_from_objects(std::span<const uint64_t> donors,ObjectBakeSettings settings,AssetSource expected){
   std::lock_guard lock(model_mutex_);queue_bake_locked(donors,settings,expected);
 }
-void Document::queue_clear_bake_locked(AssetSource expected){
+void Document::queue_clear_bake_locked(AssetSource expected, std::shared_ptr<AssetWork> work) {
   const auto &target=scene_.active();
   if(!bake_target_ready_locked() || !detail::texture_set_bake_present(active_texture_set(target)))
     throw std::logic_error("Select an editable baked target");
   auto lease=target.texture_sets?detail::capture_texture_set_stroke(scene_,target.id):nullptr;
+  if (!work) work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::ClearBake;
+  if (target.texture_sets) work->edited_field = target.texture_sets->active();
   queue_scene_operation_locked("Clear baked surface",[](Scene &scene,const auto &cancelled){
     if(cancelled())throw std::runtime_error("Clear bake cancelled");
     auto &o=scene.active();
@@ -155,7 +162,7 @@ void Document::queue_clear_bake_locked(AssetSource expected){
       o.painted=std::move(result.paint);o.material_bindings=std::move(result.material_bindings);
     }
     scene.active().painted->clear_bake();
-  },expected,{}, {}, {}, {}, 0, 0, {}, {}, 0, {}, std::move(lease));
+  },expected,{}, std::move(work), {}, {}, 0, 0, {}, {}, 0, {}, std::move(lease));
 }
 void Document::clear_bake(AssetSource expected){
   std::lock_guard lock(model_mutex_);queue_clear_bake_locked(expected);

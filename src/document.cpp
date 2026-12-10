@@ -5201,7 +5201,10 @@ void Document::file_loop() {
             state_.workspace->sculpt_creation = {};
             finish_spatial_node_operation_locked(true);
           }
-          if (job->work) finish_spatial_remesh_locked(job->work, job->object);
+          if (job->work) {
+            finish_spatial_remesh_locked(job->work, job->object);
+            finish_spatial_bake_locked(job->work);
+          }
           if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Procedural &&
               job->work && view->procedural.work.lock() == job->work) {
             auto &detail = view->procedural;

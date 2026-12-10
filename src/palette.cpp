@@ -630,6 +630,8 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = bake.controls[i];
         tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
       }
+      if (bake.command_press && view.hover[bake.command_press->pointer] == first_slot + int(bake.command_press->slot))
+        tile_outline(asset_tray_control_tile(bake.command_press->slot));
       asset_notice(bake.work);
       return;
     }
@@ -2325,6 +2327,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(bake.cages) + std::to_string(bake.additive) + std::to_string(bake.busy) + ":" +
           std::to_string(int(bake.back)) + ":" + std::to_string(bake.page) + ":" + std::to_string(bake.pages) + ":" +
           std::to_string(bake.press ? int(bake.press->row) : -1) + ":" +
+          std::to_string(bake.command_press ? int(bake.command_press->slot) : -1) + ":" +
           std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset) + ":" + s.message + ":" + s.error;
       for (size_t i = 0; i < bake.count; ++i) {

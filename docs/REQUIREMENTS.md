@@ -8,6 +8,16 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+
+Mounted Bake and Clear baked confirm on release over the held button.
+Bake captures the recipient, material field, donors, cage and settings.
+Closing the tray or losing the holder's grip tracking while focused lets
+the other hand reopen the same worker's controls. Cancel retires dependent
+saves. A successful Bake keeps its cage page and Materials return available
+after remount. History names Bake surface and Clear baked surface and keeps
+the affected texture field.
+[Bake tray handoff evidence](validation/spatial-bake-handoff-20261210.json)
+
 Edit UVs, Polygons, Retopo, Remesh and Plane cut are available on eligible
 inspected meshes. Same-button release makes the captured mesh active and
 hands its authenticated source to the editor. Locks, visibility and held-object

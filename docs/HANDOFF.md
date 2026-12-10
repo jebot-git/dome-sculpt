@@ -25,12 +25,23 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The Bake tray confirms Bake and Clear baked on release. The other hand can
+remount the same field and cage page after closing the tray or losing the
+holder's grip tracking. Cancel and Save when ready follow the running job.
+If the worker finishes with the tray closed, Back still reveals the baked
+field in Materials. Document History names the action and its field.
+This GPU Release passed 119 selected Arc A770 tests, including 51
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved the same
+accepted bake after remount. The 43 native Bake checks also passed with
+scoped host sanitizers.
+[Bake tray handoff evidence](validation/spatial-bake-handoff-20261210.json)
+
 When a tray holder loses grip tracking, the other hand can recover the
 browsing position or the same Polygon, Retopo, Plane Cut or Remesh Apply
 controls while the headset stays focused. A held trigger on the lost hand
 leaves the tracked hand free to remount. The returning hand must release
 before it can act. Focus loss and reference-space changes still reset the
-tray location. The current Arc A770 Release passed all 118 selected checks,
+tray location. The tracking recovery checkpoint passed all 118 selected checks,
 including 51 hardware-rendered synthetic OpenXR cases. Both Intel GPUs drew
 the recovered Functions tray in both eyes and saved the accepted shell.
 Physical stereo, tracking, reach and text readability on both controllers

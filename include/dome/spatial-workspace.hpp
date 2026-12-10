@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "affine.hpp"
+#include "bake-settings.hpp"
 #include "humanoid-creator.hpp"
 #include "input.hpp"
 #include "object-selection.hpp"
@@ -26,7 +27,8 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   Retopology, PaintWeights, EditUvs, Ungroup, CreateShape, CaptureShapeMix, DuplicateShape,
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
                   CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
-                  CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial };
+                  CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial,
+                  BakeSurface, ClearBake };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -355,6 +357,14 @@ struct BakePress {
   size_t pointer, row;
   bool cages;
 };
+struct BakeCommandPress {
+  std::array<uint64_t, 4> source;
+  uint64_t target;
+  uint32_t field;
+  size_t pointer, slot;
+  std::vector<uint64_t> donors;
+  ObjectBakeSettings settings;
+};
 struct BakeTray {
   uint64_t target = 0;
   uint32_t field = 0;
@@ -364,7 +374,18 @@ struct BakeTray {
   std::string recipient, sources, cage;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::optional<BakePress> press;
+  std::optional<BakeCommandPress> command_press;
   std::array<ToolControl, 8> controls{};
+  std::weak_ptr<const AssetWork> work;
+  std::array<uint64_t, 4> work_source{};
+};
+
+struct BakeLocation {
+  std::array<uint64_t, 4> source;
+  uint32_t field;
+  Page back;
+  size_t page;
+  bool cages, additive;
   std::weak_ptr<const AssetWork> work;
 };
 
@@ -728,6 +749,7 @@ struct TrayLocation {
   bool graph_selecting, selection_multi, show_branches, topology_return_to_nodes;
   bool history_follow_draft;
   std::optional<RemeshTray> remesh;
+  std::optional<BakeLocation> bake;
 };
 
 struct Resume {
@@ -1006,6 +1028,7 @@ inline constexpr Tile asset_source_tile(size_t i) {
 inline constexpr Tile asset_tray_control_tile(size_t i) {
   return {.03f + float(i % 4) * .241f, .698f + float(i / 4) * .086f, .222f, .071f};
 }
+inline constexpr size_t bake_clear_slot = 5, bake_apply_slot = 6;
 inline constexpr int bake_sources_hit = first_slot + 8, bake_cages_hit = bake_sources_hit + 1,
                      bake_additive_hit = bake_cages_hit + 1, bake_back_hit = bake_additive_hit + 1,
                      bake_back_page = bake_back_hit + 1, bake_next_page = bake_back_page + 1,
@@ -1247,6 +1270,8 @@ inline const char *edit_label(Edit edit) {
   case Edit::PaintLayerOpacity: return "Paint layer opacity";
   case Edit::PaintLayerOrder: return "Reorder paint layers";
   case Edit::MToonMaterial: return "Use MToon";
+  case Edit::BakeSurface: return "Bake surface";
+  case Edit::ClearBake: return "Clear baked surface";
   case Edit::RenameShape: return "Rename shape key";
   case Edit::ApplyExpressions: return "Apply expressions";
   case Edit::CreateTextureSet: return "Create texture set";

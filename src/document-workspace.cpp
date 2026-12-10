@@ -1289,15 +1289,19 @@ void Document::update_spatial_bake_locked() {
       (state_.can_bake || state_.can_clear_bake || state_.can_convert_bake);
   if (view.page != Page::Bake) {
     tray.press.reset();
+    tray.command_press.reset();
     return;
   }
-  tray.busy = state_.asset_busy;
   if (tray.target != target.id || tray.field != state_.active_texture_set) {
     tray.target = target.id;
     tray.field = state_.active_texture_set;
     tray.page = 0;
     tray.press.reset();
+    tray.command_press.reset();
   }
+  const auto work = tray.work.lock();
+  tray.busy = state_.asset_busy && work && work == asset_work_.load() &&
+      tray.work_source == spatial_workspace_source_locked();
   tray.recipient = target.name;
   if (target.mesh_active && target.texture_sets) tray.recipient += " / " + active_texture_set(target).name;
   const auto name = [&](uint64_t id) {
@@ -1337,6 +1341,18 @@ void Document::update_spatial_bake_locked() {
       parameter("Recipe / source", VrParameter::BakeSource), command("Clear baked", Command::ClearBake),
       command("Bake", Command::BakeSurface), command("Save", Command::Save),
   };
+}
+
+void Document::finish_spatial_bake_locked(const std::shared_ptr<AssetWork> &work) {
+  auto &location = state_.workspace_location;
+  const auto &active = scene_.active();
+  if (!location || !location->bake || location->generation != state_.generation ||
+      location->active_object != active.id || location->bake->source[3] != state_.edit_authority ||
+      location->bake->work.lock() != work ||
+      location->bake->field != (active.texture_sets ? active.texture_sets->active() : 0)) return;
+  // This worker published to the captured recipient and field. Keep their browsing context.
+  location->content = content_;
+  location->bake->work.reset();
 }
 
 void Document::update_spatial_skin_locked() {
@@ -2048,11 +2064,16 @@ void Document::dismiss_spatial_workspace_locked() {
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
-    .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt
+    .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt, .bake = std::nullopt
   };
   if (view.page == Page::Remesh && view.remesh.busy) {
     location.remesh = view.remesh;
     location.remesh->press.reset();
+  }
+  if (view.page == Page::Bake && view.bake.target == location.active_object && view.bake.field == state_.active_texture_set) {
+    const auto &bake = view.bake;
+    location.bake = BakeLocation{bake.busy ? bake.work_source : spatial_workspace_source_locked(),
+        bake.field, bake.back, bake.page, bake.cages, bake.additive, bake.busy ? bake.work : std::weak_ptr<const AssetWork>{}};
   }
   close_spatial_workspace_locked();
   state_.workspace_location = std::move(location);
@@ -2086,9 +2107,22 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       if (accepted) view.remesh.source = source;
     }
   }
+  if (const auto &bake = location->bake; bake && location->active_object == scene_.active().id &&
+      location->content == content_ && bake->field == state_.active_texture_set && bake->source[3] == state_.edit_authority) {
+    view.page = Page::Bake;
+    view.bake.target = location->active_object;
+    view.bake.field = bake->field;
+    view.bake.back = bake->back;
+    view.bake.page = bake->page;
+    view.bake.cages = bake->cages;
+    view.bake.additive = bake->additive;
+    view.bake.work = bake->work;
+    view.bake.work_source = bake->source;
+  }
   if (view.page == Page::Projection && location->active_object != scene_.active().id) view.page = Page::Tools;
   if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
-  if (object_nodes_page(view.page) || view.history.return_graph) {
+  if (object_nodes_page(view.page) || view.history.return_graph ||
+      (view.page == Page::Bake && view.bake.back == Page::Materials)) {
     if (location->active_object != scene_.active().id) {
       if (view.page == Page::History) view.history.return_graph.reset();
       else view.page = Page::Nodes;
@@ -2256,10 +2290,15 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto owns_remesh = [&](const RemeshTray &tray) {
     return asset && tray.work.lock() == asset && tray.source == spatial_workspace_source_locked();
   };
+  const auto owns_bake = [&](const BakeTray &tray) {
+    return asset && tray.work.lock() == asset && tray.work_source == spatial_workspace_source_locked() &&
+        tray.target == scene_.active().id && tray.field == state_.active_texture_set;
+  };
   if (view && !tracked_controller(frame.hands[view->owner])) {
     const bool resumable = view->draft == draft && !resume &&
         ((view->page == Page::Functions && pending_topology) ||
-         (view->page == Page::Remesh && owns_remesh(view->remesh)) || spatial_workspace_ready_locked());
+         (view->page == Page::Remesh && owns_remesh(view->remesh)) ||
+         (view->page == Page::Bake && owns_bake(view->bake)) || spatial_workspace_ready_locked());
     cancel_mounted_topology_gesture_locked();
     if (resumable) dismiss_spatial_workspace_locked();
     else close_spatial_workspace_locked();
@@ -2306,7 +2345,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Tools && view->sculpt_mask_busy && view->sculpt_mask_work.lock() == asset_work_.load()) ||
        (view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
-       (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Bake && owns_bake(view->bake)) ||
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
        (view->page == Page::Expressions && view->expressions.busy) ||
@@ -2348,7 +2387,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_remesh = location && location->remesh &&
         location->draft == draft && location->active_object == scene_.active().id &&
         owns_remesh(*location->remesh);
-    if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !spatial_workspace_ready_locked())
+    const bool reopen_bake = asset && location && location->bake && location->draft == draft &&
+        location->active_object == scene_.active().id && location->bake->field == state_.active_texture_set &&
+        location->bake->source == spatial_workspace_source_locked() && location->bake->work.lock() == asset;
+    if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
@@ -2972,6 +3014,29 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     if (!tracked || released) tray.press.reset();
   }
+  else if (view->bake.command_press) {
+    auto &tray = view->bake;
+    const auto &staged = *tray.command_press;
+    const bool baking = staged.slot == bake_apply_slot;
+    const bool current = tracked_aim(staged.pointer) && view->page == Page::Bake && !tray.busy &&
+        staged.source == spatial_workspace_source_locked() && staged.target == scene_.active().id &&
+        staged.field == state_.active_texture_set && tray.controls[staged.slot].enabled &&
+        (!baking || (staged.settings == state_.bake_settings &&
+            std::ranges::equal(staged.donors, detail::current_bake_donors(state_))));
+    if (!current) tray.command_press.reset();
+    else if (frame.hands[staged.pointer].tracked.trigger <= .25f) {
+      auto press = std::move(*tray.command_press);
+      tray.command_press.reset();
+      if (view->hover[press.pointer] == first_slot + int(press.slot)) {
+        auto work = std::make_shared<AssetWork>();
+        tray.work = work;
+        tray.work_source = press.source;
+        const AssetSource recipient{press.source[0], press.source[1], press.target, press.source[3]};
+        if (baking) queue_bake_locked(press.donors, press.settings, recipient, std::move(work));
+        else queue_clear_bake_locked(recipient, std::move(work));
+      }
+    }
+  }
   else if (view->bake.press) {
     auto &tray = view->bake;
     const auto press = *tray.press;
@@ -3583,16 +3648,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else if (slot < bake.controls.size()) {
         const auto control = bake.controls[slot];
         if (!control.enabled) break;
-        if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) {
-          const AssetSource recipient{state_.generation, state_.revision, bake.target, state_.edit_authority};
-          if (*candidate == SpatialCommand::BakeSurface) {
-            queue_bake_locked(detail::current_bake_donors(state_), state_.bake_settings, recipient);
-            view->bake.work = asset_work_.load();
-          } else if (*candidate == SpatialCommand::ClearBake) {
-            queue_clear_bake_locked(recipient);
-            view->bake.work = asset_work_.load();
-          } else command = *candidate;
-        } else parameter = std::get<VrParameter>(control.action);
+        if (slot == bake_apply_slot || slot == bake_clear_slot) {
+          const auto donors = slot == bake_apply_slot ? detail::current_bake_donors(state_) : std::span<const uint64_t>{};
+          bake.command_press = BakeCommandPress{spatial_workspace_source_locked(), bake.target, bake.field,
+              pointer_owner, slot, {donors.begin(), donors.end()}, state_.bake_settings};
+        } else if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) command = *candidate;
+        else parameter = std::get<VrParameter>(control.action);
       } else if (action == bake_sources_hit || action == bake_cages_hit) {
         const bool cages = action == bake_cages_hit;
         if (bake.cages != cages) bake.page = 0;
@@ -3601,8 +3662,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       else if (action == bake_back_hit) {
         view->page = bake.back;
         if (bake.back == Page::Materials) {
-          view->object_nodes = {};
-          view->object_nodes.object = bake.target;
+          if (view->object_nodes.object != bake.target) {
+            view->object_nodes = {};
+            view->object_nodes.object = bake.target;
+          }
           view->graph.selected = NodeKey{bake.target, false};
         }
       }

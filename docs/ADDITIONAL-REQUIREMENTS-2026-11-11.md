@@ -88,6 +88,13 @@ While the resize is pending, check the field name and try **Save when ready**
 after moving the tray to the other hand. Check the named resize and field in
 History and verify that Undo restores the previous grid and paint. Try
 **Cancel work** on a second pending resize and check the open project file.
+Open **Bake** from a secondary material field. Release the held Bake
+control away from its button, then repeat with tracking interrupted.
+Confirm that the field stays unchanged. Start a Bake, close the tray, and
+remount on the other hand. Check the recipient, cage page, Cancel work and
+Save when ready. After the worker finishes, use Back to reveal the baked
+field in Materials and verify its name in History. Hold Clear baked and
+release away before confirming it on a second press and release.
 From an active mesh's node, open **Edit UVs**, rotate an island, and apply.
 Move the tray to the other controller. The live node and any pending transfer
 controls should remain available if the original controller loses tracking.

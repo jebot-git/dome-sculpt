@@ -21,5 +21,6 @@ struct ObjectBakeSettings {
   // atlas. A deleted layer remains unavailable until explicitly reselected.
   uint64_t mask_layer=0;
   float mtoon_seconds=0;
+  bool operator==(const ObjectBakeSettings &) const = default;
 };
 } // namespace dome

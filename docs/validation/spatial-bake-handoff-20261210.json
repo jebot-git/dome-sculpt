@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-10",
+  "baseline": "fe991e97ae1be79c05c82d7ea9a5bc186500043e",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "696978fa783e6b3418138c305af5c7f7f4401202c85dfae967f74ca97b4bbca8",
+  "synthetic_runtime_sha256": "d4e238699db1794600b05313bb86e281d1d2b2c14e3a6435d8b7222176fff904",
+  "native_helper_sha256": "b14469bc3e05f296097b8c4cb736b7ff0fd44ba9849d6ab84569b8539393d54a",
+  "arc_a770_gpu_release": {
+    "passed": 119,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "Selected spatial, persistence, bitmap, topology, UV interoperability, colored cut and active texture-set Bake checks."
+  },
+  "native_uhd_770": {
+    "passed": 43,
+    "scope": "Real native Bake worker, exact selected field and untouched primary maps, same-button confirmation, controller handoff while working or parked, stale trigger rejection, cancellation and ordered file writes, Materials and named History."
+  },
+  "scoped_host_sanitizers": {
+    "passed": 43,
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/spatial-bake-tray.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-baking.cpp"
+    ],
+    "executable_sha256": "95b14b2cf745dbc31acd402ce5e5250723a29d0154f98774ac775abd87bea820",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_bake_replay": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 214,
+      "acquires": 428,
+      "releases": 428,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 38,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 45819
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 19,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 35000
+        }
+      },
+      "saved_sha256": "a8824d725c276082b20a23977c7a6ecb9e5f91870b85fbd0018dc89e8edb6114"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 179,
+      "acquires": 358,
+      "releases": 358,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 38,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 45819
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 19,
+          "closed_tray_pixels": 0,
+          "remounted_tray_pixels": 35000
+        }
+      },
+      "saved_sha256": "a8824d725c276082b20a23977c7a6ecb9e5f91870b85fbd0018dc89e8edb6114"
+    },
+    "scope": "Hold Bake on the first hand, release over the button, close and remount on the other hand, then Save after worker publication. The two devices write byte-identical accepted scenes."
+  },
+  "physical_headset": "Pending"
+}
