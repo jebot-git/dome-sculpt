@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-10",
+  "baseline": "a4d35a25620b40b0e8f311f6c44b93ae975a434b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "cca057c9c7a64420df643d180504bbb5427c3da6a1121724bb4de8f183eceb27",
+  "synthetic_runtime_sha256": "a2e58cfa6b1c75d251d132cde5ecf5dd9c7d4ce3cf54f3da153c736d34b75508",
+  "native_helper_sha256": "d6c49204775ce503523372215a59b0ebc9b62be8cbb10cb41a2dcc6280840f0d",
+  "arc_a770_gpu_release": {
+    "passed": 118,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "Selected spatial, persistence, bitmap, topology, UV interoperability and colored cut authoring and cancellation checks. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "checks_passed": {
+      "mounted": 39,
+      "mounted-nodes": 45
+    },
+    "coverage": "Gate the accepted plane cut first behind an earlier Save and then at worker publication. Close and remount in both directions from each origin, lose tracking of the previous hand, cancel a dependent Save and retry the same draft. Verify exact source and project bytes, shell and cap group focus, document Undo and Redo, and the return to Functions or Nodes whether the tray is mounted or closed at publication.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan",
+        "LSan"
+      ],
+      "instrumented_sources": [
+        "src/document-workspace.cpp",
+        "src/document-nodes.cpp",
+        "tests/cut-color-document.cpp"
+      ],
+      "checks_passed": {
+        "mounted": 39,
+        "mounted-nodes": 45
+      },
+      "executable_sha256": "4a3e069ae74d86b661de858fea88149dd7c1254cf407c3bc5543a10cdb725694",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "coverage": "Run the registered Functions and Nodes plane cut regressions on both GPUs. Check that the ordinary Functions controls stay mounted in both eyes at completion and that the accepted shell is saved. Check exact scene and selection Undo and Redo in Nodes. The live-worker remount and cancellation assertions are in the native controller test.",
+    "comparison": "Each saved project was loaded by the native inspection helper. The full scene inspection and closed bounds match across devices after normalizing the fixture process ID in its imported root group name.",
+    "cut-tray": {
+      "Arc A770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 76,
+        "balanced_image_cycles": 152,
+        "saved_project_sha256": "b9a2942d20c56718a1c08c1530d2e0f8f9e1c0336cac17f61158cee28644abfd"
+      },
+      "UHD 770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 76,
+        "balanced_image_cycles": 152,
+        "saved_project_sha256": "ff147b2305f908ba318ba4e16a23bd111f747cf412e84e1cb34e18d2e642f2c2"
+      },
+      "normalized_inspection_sha256": "257fb404c6ffa4a2016fe442383218e454add65ca7abbab5cbc494ab4b2f4f69"
+    },
+    "node-cut-tray": {
+      "Arc A770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 77,
+        "balanced_image_cycles": 154,
+        "saved_project_sha256": "9fdb32f83021dcf73566decf080ed42f6ae0f5e51e713afbed31af25e56fae36"
+      },
+      "UHD 770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 81,
+        "balanced_image_cycles": 162,
+        "saved_project_sha256": "5fbab5df78c1748e01b0b536f530f87a0c1f5810b3bb8d227d33046c7db57455"
+      },
+      "normalized_inspection_sha256": "257fb404c6ffa4a2016fe442383218e454add65ca7abbab5cbc494ab4b2f4f69"
+    }
+  },
+  "remaining_validation": "Physical stereo and controller tracking, reach, text readability and task completion on both hands."
+}

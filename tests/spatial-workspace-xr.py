@@ -767,7 +767,7 @@ samples = {
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
     'node-remesh-tray': (6, 13, 18, 20, 24, 29, 33, 62, 65, 67, 69, 74, 82),
-    'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
+    'cut-tray': (6, 13, 18, 24, 29, 34, 60, 73, 81),
     'node-cut-tray': (6, 13, 18, 24, 29, 34, 60, 65, 69, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'layer-detail-tray': (6, 13, 18, 23, 38, 44, 60, 65, 69, 81),
@@ -994,7 +994,9 @@ for eye in ('0', '1'):
         assert abs(applied - cancelled) < 16, 'Releasing off Undo must leave the shell card focused'
         assert applied == redone and abs(undone - applied) > 1000, 'Nodes must follow the restored card on Undo and Redo'
     elif cut_tray:
-        frames_to_compare = (6, 13, 18, 24, 29, 81)
+        frames_to_compare = (6, 13, 18, 24, 29, 60, 81)
+        assert state['workspace_images']['60'][eye]['backing_pixels'] > 5000, (
+            'Functions must stay mounted as the accepted cut returns to its document controls', eye)
     elif layer_detail:
         frames_to_compare = (6, 13, 18, 23, 38, 44, 60, 65, 81)
         images = state['workspace_images']

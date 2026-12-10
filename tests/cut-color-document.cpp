@@ -21,8 +21,8 @@ struct Gate {
   void wait(size_t ticket=1){std::unique_lock lock(mutex);if(!changed.wait_for(lock,std::chrono::seconds(10),[&]{return entered>=ticket;}))throw std::runtime_error("Save barrier not entered");}
   void advance(){std::lock_guard lock(mutex);++released;changed.notify_all();}
   void release(){std::lock_guard lock(mutex);armed=false;changed.notify_all();}
-} gate;
-struct Release{~Release(){gate.release();}};
+} gate, cut_gate;
+struct Release{Gate &target = gate; ~Release(){target.release();}};
 struct Controller{
  Document &d;SpatialFrame frame;
  Controller(Document &doc):d(doc){frame.focused=frame.head_valid=true;frame.head.position={0,1.6f,0};frame.hands[1].tracked.valid=true;send();}
@@ -44,6 +44,7 @@ void outputs(Document &d,const Scene &source){
 struct TrayInput {
   Document &document;
   SpatialFrame frame;
+  size_t pointer = 1;
   explicit TrayInput(Document &doc) : document(doc) {
     frame.focused = frame.head_valid = true;
     frame.head.position = {0, 1.6f, 0};
@@ -60,21 +61,24 @@ struct TrayInput {
     document.submit(frame);
     if (!document.wait_input()) throw std::runtime_error("Cut tray input timed out");
   }
-  void mount() {
+  void mount(size_t hand = 0) {
     send();
-    auto &owner = frame.hands[0];
+    auto &owner = frame.hands[hand];
     owner.tracked.squeeze = 1; send();
     owner.joystick = true; send();
     owner.tracked.squeeze = 0; owner.joystick = false; send();
   }
   void aim(spatial_workspace::Tile tile) {
-    aim(document.frame().state->workspace.value().panel, tile.x + tile.width / 2, tile.y + tile.height / 2);
+    const auto state = document.frame().state;
+    const auto &view = state->workspace.value();
+    pointer = 1 - view.owner;
+    aim(view.panel, tile.x + tile.width / 2, tile.y + tile.height / 2);
   }
   void aim(CanvasTransform panel, float u, float v) {
-    frame.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+    frame.hands[pointer].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
     send();
   }
-  void trigger(float value) { frame.hands[1].tracked.trigger = value; send(); }
+  void trigger(float value) { frame.hands[pointer].tracked.trigger = value; send(); }
   void click(spatial_workspace::Tile tile) { aim(tile); trigger(1); trigger(0); }
 };
 
@@ -123,6 +127,9 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
   };
   const auto apply = tool_slot(8);
   const auto discard = tool_slot(9);
+  const auto ordinary_functions = [&] {
+    return view().page == Page::Functions && view().draft.kind == Draft::None && !view().cut_committing;
+  };
   begin();
   check(view().page == Page::Functions && view().draft.kind == Draft::Cut &&
         view().topology_return_to_nodes == from_nodes && !tab_enabled(view(), Page::Nodes),
@@ -174,7 +181,7 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
   check(state()->cut && !state()->asset_busy && doc.copy_scene().encode() == baseline,
         "Releasing Apply after losing aim tracking leaves the original scene intact");
   input.click(discard);
-  check(!state()->cut && (from_nodes ? focused(original, source_group) : !state()->workspace) &&
+  check(!state()->cut && (from_nodes ? focused(original, source_group) : ordinary_functions()) &&
         !state()->can_undo && doc.copy_scene().encode() == baseline,
         "Discard restores the exact source without adding document history");
   const auto cancelled_path = directory / "cancelled.dsculpt";
@@ -187,13 +194,23 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
     gate.wait();
     begin();
     staged = state()->cut->settings;
+    const auto accepted_draft = view().draft;
     input.click(apply);
     check(state()->workspace->cut_committing && state()->can_cancel_asset && state()->can_save_after_asset,
           "The tracked tray stays mounted with Cancel and ordered Save during background Apply");
-    if (from_nodes) {
-      input.click(asset_tray_save_tile);
-      cancelled_save = doc.save_async(cancelled_path);
-    }
+    input.click(close_tab);
+    check(!state()->workspace && state()->asset_busy, "Closing leaves the accepted cut running");
+    input.mount(1);
+    check(view().owner == 1 && view().page == Page::Functions && view().draft == accepted_draft &&
+          view().topology_return_to_nodes == from_nodes && view().cut_committing &&
+          state()->can_cancel_asset && state()->can_save_after_asset,
+          "The other hand reopens progress and ordered Save for the same cut draft");
+    auto &old = input.frame.hands[0].tracked;
+    old.valid = old.aimValid = false; input.send();
+    check(view().owner == 1 && view().cut_committing, "Tracking loss on the previous hand keeps the mounted cut active");
+    old.valid = old.aimValid = true; input.send();
+    input.click(asset_tray_save_tile);
+    cancelled_save = doc.save_async(cancelled_path);
     input.click(asset_tray_cancel_tile);
     check(doc.asset_status().cancelling, "Cancel reaches the admitted cut job");
     gate.release();
@@ -201,35 +218,32 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
   }
   check(doc.wait_asset() && state()->cut && !state()->workspace->cut_committing && doc.copy_scene().encode() == baseline,
         "Cancel work returns to the editable draft and its exact original scene");
-  if (from_nodes) {
-    bool save_rejected = false;
-    try { cancelled_save.get(); } catch (const std::exception &) { save_rejected = true; }
-    const auto settings = state()->cut->settings;
-    check(save_rejected && !std::filesystem::exists(cancelled_path) && Scene::load(project).encode() == baseline &&
-          settings.offset_mm == staged.offset_mm && settings.cap == staged.cap && view().topology_return_to_nodes,
-          "Cancel rejects dependent Save and preserves the original project and staged plane for retry");
-  }
+  bool save_rejected = false;
+  try { cancelled_save.get(); } catch (const std::exception &) { save_rejected = true; }
+  const auto settings = state()->cut->settings;
+  check(save_rejected && !std::filesystem::exists(cancelled_path) && Scene::load(project).encode() == baseline &&
+        settings.offset_mm == staged.offset_mm && settings.cap == staged.cap && view().topology_return_to_nodes == from_nodes,
+        "Cancel rejects dependent Save and preserves the original project and staged plane for retry");
   if (!state()->cut->settings.cap) { input.click(tool_slot(4)); ready(doc); }
-  input.click(discard);
   {
-    gate.arm();
-    Release guard;
-    auto blocker = doc.save_async(project);
-    gate.wait();
-    begin();
+    cut_gate.arm();
+    Release guard{cut_gate};
     input.click(apply);
+    cut_gate.wait();
+    input.click(close_tab); input.mount();
+    check(view().owner == 0 && view().cut_committing && state()->can_save_after_asset,
+          "The first hand can remount the retry accepted on the second hand");
     input.click(asset_tray_save_tile);
-    gate.release();
-    blocker.get();
   }
-  check(doc.wait_asset() && doc.wait_mesh() && !state()->cut && bool(state()->workspace) == from_nodes,
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->cut && state()->workspace &&
+        (from_nodes ? view().page == Page::Nodes : ordinary_functions()),
         "Accepted worker publication exits the draft and restores the originating workflow");
   const auto accepted = doc.copy_scene();
   check(accepted.objects().size() == 3 && !accepted.objects().front().visible &&
         state()->selected_objects == std::vector<uint64_t>{accepted.active().id},
         "The cut retains the source behind a selected shell and separate cap");
   if (!from_nodes) {
-    input.mount();
+    input.send();
     input.click(tab(size_t(Page::Nodes)));
   }
   check(from_nodes ? focused(accepted.active().id, accepted.active().group) :
@@ -251,26 +265,39 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
     input.click(node_document_tiles[1]);
     check(focused(accepted.active().id, accepted.active().group) && doc.copy_scene().encode() == accepted.encode(),
           "Redo from Nodes follows the restored shell into the cut group");
-    check(doc.undo(), "The painted guide is available for a second cut");
-    {
-      gate.arm();
-      Release guard;
-      auto blocker = doc.save_async(project);
-      gate.wait();
-      begin();
-      input.click(apply);
-      input.click(close_tab);
-      check(!state()->workspace && state()->asset_busy, "The tray can close during accepted cut work");
-      gate.release();
-      blocker.get();
-    }
-    check(doc.wait_asset() && doc.copy_scene().encode() == accepted.encode(),
-          "With the tray closed, the cut publishes the same retained source, shell and cap");
-    input.mount();
-    check(focused(accepted.active().id, accepted.active().group),
-          "Reopening after Apply focuses the shell inside the cut group");
   }
+  check(doc.undo(), "The painted guide is available for a second cut");
+  {
+    gate.arm();
+    Release guard;
+    auto blocker = doc.save_async(project);
+    gate.wait();
+    begin();
+    input.click(apply);
+    input.click(close_tab);
+    check(!state()->workspace && state()->asset_busy, "The tray can close during accepted cut work");
+    gate.release();
+    blocker.get();
+  }
+  check(doc.wait_asset() && doc.copy_scene().encode() == accepted.encode(),
+        "With the tray closed, the cut publishes the same retained source, shell and cap");
+  input.mount(1);
+  check(view().owner == 1 && (from_nodes ? focused(accepted.active().id, accepted.active().group) :
+        ordinary_functions() && view().graph.selected == NodeKey{accepted.active().id, false} &&
+        view().graph.children_of == accepted.active().group),
+        "Reopening after Apply restores the origin and focuses the shell inside the cut group");
 }
+}
+using CutPublisher = CutPublishReport(Scene &, const CutPreview &, const BakeSource &, uint32_t,
+                                      const std::function<bool()> &, const std::function<void(float)> &);
+CutPublisher real_cut
+    asm("__real__ZN4dome11publish_cutERNS_5SceneERKNS_10CutPreviewERKNS_10BakeSourceEjRKSt8functionIFbvEERKS8_IFvfEE");
+CutPublisher wrapped_cut
+    asm("__wrap__ZN4dome11publish_cutERNS_5SceneERKNS_10CutPreviewERKNS_10BakeSourceEjRKSt8functionIFbvEERKS8_IFvfEE");
+CutPublishReport wrapped_cut(Scene &scene, const CutPreview &preview, const BakeSource &source, uint32_t resolution,
+                           const std::function<bool()> &cancelled, const std::function<void(float)> &progress) {
+  cut_gate.stop();
+  return real_cut(scene, preview, source, resolution, cancelled, progress);
 }
 extern "C" int __real_fsync(int);
 extern "C" int __wrap_fsync(int fd){struct stat status{};if(!fstat(fd,&status)&&S_ISREG(status.st_mode))gate.stop();return __real_fsync(fd);}

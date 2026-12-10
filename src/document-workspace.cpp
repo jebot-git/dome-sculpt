@@ -20,6 +20,11 @@ bool tracked_controller(const SpatialHand &hand) {
   return hand.kind == DeviceKind::Controller && hand.tracked.valid && ob::finite(hand.tracked.grip);
 }
 
+bool cut_source_matches(AssetSource source, const EditorState &state, uint64_t active) {
+  return source.generation == state.generation && source.revision == state.revision &&
+      source.object == active && source.edit_authority == state.edit_authority;
+}
+
 bool tray_buttons_released(const SpatialHand &hand) {
   return !hand.joystick && !hand.undo && !hand.redo && hand.tracked.trigger <= .02f;
 }
@@ -123,8 +128,7 @@ bool Document::spatial_workspace_ready_locked(bool allow_import) const {
       state_.avatar_attachment || state_.rig_fit || (state_.projection && state_.projection->placing)) return false;
   if (state_.cut) return !state_.asset_busy && !state_.recovery_busy && !state_.object_grabbing &&
       !desktop_ && !action_active_locked() && !uv_ && !control_before_ && !import_view_ &&
-      cut_source_.generation == state_.generation && cut_source_.revision == state_.revision &&
-      cut_source_.object == scene_.active().id && cut_source_.edit_authority == state_.edit_authority &&
+      cut_source_matches(cut_source_, state_, scene_.active().id) &&
       object_editable_locked(cut_source_.object);
   if (!state_.polygon && !state_.retopology) return selection_ready_locked(allow_import);
   if (state_.asset_busy || state_.recovery_busy || state_.object_grabbing || desktop_ ||
@@ -2261,8 +2265,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   auto &view = state_.workspace;
   const bool pending_weights = spatial_weight_work_locked();
   const bool pending_paint = spatial_contact_paint_work_locked();
+  const auto asset = state_.asset_busy ? asset_work_.load() : nullptr;
+  const bool pending_cut = asset && asset->scene_edit == Edit::PlaneCut && state_.cut && state_.cut->committing &&
+      cut_source_matches(cut_source_, state_, scene_.active().id) && object_editable_locked(cut_source_.object);
   const bool pending_topology = state_.asset_busy &&
-      ((state_.polygon && state_.polygon->committing && polygon_source_.revision == state_.revision &&
+      (pending_cut || (state_.polygon && state_.polygon->committing && polygon_source_.revision == state_.revision &&
         polygon_source_matches_locked()) ||
        (state_.retopology && state_.retopology->committing && retopology_source_matches_locked()));
   const bool mounted_paint_save = view && view->page == Page::Functions && pending_paint;
@@ -2286,7 +2293,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Expressions && view->expressions.busy) ||
        (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
-       (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
+       (view->page == Page::Functions && view->cut_committing && pending_cut) ||
        (view->functions_work && (uv_work || pending_weights || pending_topology)) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
@@ -2322,8 +2329,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_topology = pending_topology && location && location->page == Page::Functions &&
         location->draft == draft && location->generation == state_.generation &&
         location->active_object == scene_.active().id && location->content == content_;
-    const auto asset = asset_work_.load();
-    const bool reopen_remesh = state_.asset_busy && asset && location && location->remesh &&
+    const bool reopen_remesh = asset && location && location->remesh &&
         location->draft == draft && location->active_object == scene_.active().id &&
         location->remesh->source == spatial_workspace_source_locked() && location->remesh->work.lock() == asset;
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !spatial_workspace_ready_locked())

@@ -354,8 +354,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
       (readonly_nodes_fixture() && step == 60) ||
       (projection_tray_fixture() && step == 65) ||
-      (paint_tools_fixture() && step == 47) ||
-      (cut_tray_fixture() && !node_cut_fixture() && step == 68);
+      (paint_tools_fixture() && step == 47);
 }
 bool workspace_right_pointer() {
   return (node_navigation_fixture() && frame >= 35 && frame < 48) || (uv_handoff_fixture() && frame >= 34);
@@ -1848,9 +1847,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     if (cut_tray_fixture()) {
       if (frame == 20 && tray_label_visible(.82f, .375f)) report["cut_tray_source_ready"] = true;
       if (frame == 30 && tray_label_visible(.82f, .620f)) report["cut_tray_preview_ready"] = true;
-      // The Nodes shortcut returns to the shell card. The Functions shortcut
-      // closes the tray when the accepted edit leaves the draft.
-      if (frame == 60 && (node_cut_fixture() ? tray_label_visible(.587f, .145f) : backing_pixels() < 1000))
+      // Wait for either the shell card or the ordinary Functions save control.
+      if (frame == 60 && (node_cut_fixture() ? tray_label_visible(.587f, .145f) : tray_label_visible(.26f, .55f)))
         report["cut_tray_result_ready"] = true;
     }
   }
@@ -1936,7 +1934,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 60 || frame == 65 || frame == 69 || frame == 73 || frame == 81
       : cut_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
-        frame == 34 || frame == 73 || frame == 81
+        frame == 34 || frame == 60 || frame == 73 || frame == 81
       : layer_detail_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 34 || frame == 38 ||
         frame == 44 || frame == 60 || frame == 65 || frame == 69 || frame == 81

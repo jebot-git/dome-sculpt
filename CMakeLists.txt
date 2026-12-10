@@ -1043,6 +1043,8 @@ if(BUILD_TESTING)
   target_include_directories(dome-sculpt-cut-color-document-test PRIVATE src)
   target_link_libraries(dome-sculpt-cut-color-document-test PRIVATE dome-sculpt-core)
   target_link_options(dome-sculpt-cut-color-document-test PRIVATE -Wl,--wrap=fsync -Wl,--wrap=_ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE)
+  target_link_options(dome-sculpt-cut-color-document-test PRIVATE
+    -Wl,--wrap=_ZN4dome11publish_cutERNS_5SceneERKNS_10CutPreviewERKNS_10BakeSourceEjRKSt8functionIFbvEERKS8_IFvfEE)
   add_test(NAME colored-cut-document COMMAND dome-sculpt-cut-color-document-test ${CMAKE_CURRENT_BINARY_DIR}/colored-cut-document)
   add_test(NAME spatial-cut-tray COMMAND dome-sculpt-cut-color-document-test
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-cut-tray --mounted)

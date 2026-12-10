@@ -59,6 +59,11 @@ the other hand. Check that Cancel work and Save when ready follow the job.
 Try Cancel after queuing Save. The original file should stay intact, and
 the staged dimensions should be available for retry. Complete a retry with
 Save when ready and check that Nodes focuses the accepted result.
+Apply Plane cut from Functions and from Nodes. Close the tray during Apply
+and remount it on the other hand. Use Cancel work after queueing Save, then
+check the original file and staged plane. Retry with Save when ready. Check
+that Functions stays mounted from its own shortcut and that the Nodes shortcut
+opens the shell beside its cap in the cut group.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, choose **Paint** from Nodes and check the object and

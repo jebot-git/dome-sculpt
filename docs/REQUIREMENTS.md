@@ -20,6 +20,12 @@ the ordered Save. On completion, Nodes reveals the result in its group.
 The Functions path keeps its result controls available if the job finishes
 with the tray closed.
 [Remesh remount evidence](validation/spatial-remesh-remount-20261210.json)
+Either controller can remount Plane cut while Apply runs. The same draft
+supplies Cancel work and Save when ready. Cancel restores the staged plane
+and retires dependent saves. Functions returns to its document controls and
+Nodes returns to the shell card in the cut group. The chosen return remains
+available if the worker completes with the tray closed.
+[Plane cut remount evidence](validation/spatial-cut-remount-20261210.json)
 Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and Plane cut from Nodes
 use same-button release confirmation with the captured node and source.
 The held button outlines on the tray. Off-target release and tracking loss

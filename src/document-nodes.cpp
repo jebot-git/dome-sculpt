@@ -344,9 +344,10 @@ void Document::reveal_spatial_selection_node_locked(NodeKey key) {
 void Document::finish_topology_tray_locked(DraftContext draft, uint64_t previous, bool keep_functions_latches) {
   const auto &active = scene_.active();
   const bool cut = draft.kind == Draft::Cut;
-  if (auto &location = state_.workspace_location; location && location->topology_return_to_nodes &&
-      location->draft == draft && location->generation == state_.generation) {
-    location->page = Page::Nodes;
+  if (auto &location = state_.workspace_location; location && location->draft == draft &&
+      location->generation == state_.generation &&
+      (location->topology_return_to_nodes || (cut && location->page == Page::Functions))) {
+    if (location->topology_return_to_nodes) location->page = Page::Nodes;
     location->draft = {};
     location->topology_return_to_nodes = false;
     if (active.id != previous) {
@@ -368,7 +369,11 @@ void Document::finish_topology_tray_locked(DraftContext draft, uint64_t previous
     }
     state_.workspace_release = true;
   } else {
-    if (cut || view->page != Page::Functions || (keep_functions_latches && !view->functions_work)) return;
+    if (view->page != Page::Functions || (keep_functions_latches && !view->functions_work)) return;
+    if (cut && active.id != previous) {
+      view->graph.children_of = active.group;
+      finish_spatial_node_operation_locked(false);
+    }
     if (!keep_functions_latches) state_.workspace_release = true;
   }
   view->draft = {};

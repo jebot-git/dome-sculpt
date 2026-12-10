@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+After **Apply cut**, either controller can reopen the same draft's progress
+controls. Cancel work preserves the staged plane and retires its dependent
+Save. An accepted cut restores the originating Functions tray or focuses
+the shell beside the cap in Nodes, including after closing and reopening.
+Native controller checks cover both handoff directions, tracking loss of
+the previous hand, and reusing the same staged plane after cancellation.
+The Arc A770 and UHD 770 replays verify the returned controls in both eyes
+and write the accepted shell and cap through their originating trays. The
+current Arc A770 Release passed all 118 selected checks, including 51
+hardware-rendered synthetic OpenXR cases. Physical stereo, tracking, reach
+and text readability on both controllers remain to be verified.
+[Plane cut remount evidence](validation/spatial-cut-remount-20261210.json)
+
 After **Apply remesh**, either controller can reopen the tray while the
 same worker runs. Closing and remounting keeps Cancel work and Save when
 ready on that job. Cancel preserves the staged dimensions and leaves the
@@ -34,9 +47,8 @@ remounted tray shows its accepted result and next actions. The native
 controller tests cover both handoff directions and loss of the original
 controller. Arc A770 and UHD 770 save the same painted remesh archive
 through both Functions and Nodes in the synthetic OpenXR regressions. The
-current Arc A770 Release passed all 112 selected checks, including 51
-hardware-rendered synthetic OpenXR cases. Physical stereo, tracking, reach
-and text readability on both controllers remain to be verified.
+remesh checkpoint passed all 112 selected Arc A770 checks, including 51
+hardware-rendered synthetic OpenXR cases.
 [Remesh remount evidence](validation/spatial-remesh-remount-20261210.json)
 
 Edit UVs, Polygons, Retopo, Remesh and Plane cut can open from an eligible
@@ -559,7 +571,8 @@ shared parameter editor and return to the same draft. Flip and Cap update
 the preview, and History follows the draft. Release over **Apply cut** to
 start background work. While it runs, the tray offers **Cancel work** and
 **Save when ready**. The cut retains the original object and selects its
-derived shell. Reopen the trays and choose Nodes to inspect the result.
+derived shell. Functions returns to its document controls. Choose Nodes to
+inspect the shell in the cut group.
 Document History records the scene and selection as one Plane cut edit.
 [Mounted plane-cut evidence](validation/spatial-cut-tray-20261209.json)
 
