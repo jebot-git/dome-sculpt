@@ -348,7 +348,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
   if (!right_hand) return node_navigation_fixture() && step == 35;
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
-      (joint_nodes_fixture() && step == 81) ||
+      (joint_nodes_fixture() && (step == 81 || step == 112)) ||
       (readonly_nodes_fixture() && step == 60) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
@@ -933,6 +933,12 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 77: return {{.90f, .075f}};  // Close History
     case 86: return {{.50f, .305f}};  // Back to rig joints after reopening
     case 92: return {{.12f, .34f}};   // Parent after returning from History
+    case 98: return {{.18f, .753f}};  // Pose Wrist from Joints
+    case 101: return {{415.f/640, 240.f/640}}; // Stage a rotation
+    case 106: case 107: case 108: case 109: return {{470.f/640, 609.f/640}}; // Hold Apply through tracking loss and return
+    case 116: return {{.887f, .22f}}; // Browse Nodes after remounting
+    case 120: return {{.125f, .075f}}; // Joints
+    case 124: case 125: return {{.855f, .416f}}; // Save with the accepted pose intact
     default: return {};
     }
   }
@@ -1875,7 +1881,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : joint_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
-        frame == 74 || frame == 79 || frame == 85 || frame == 88 || frame == 95
+        frame == 74 || frame == 79 || frame == 85 || frame == 88 || frame == 95 ||
+        frame == 104 || frame == 109 || frame == 110 || frame == 122 || frame == 128
       : material_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 33 || frame == 37 || frame == 40 || frame == 50 || frame == 53
@@ -2106,7 +2113,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     }
     if ((node_remesh_fixture() && (frame == 62 || frame == 82)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
-        (joint_nodes_fixture() && (frame == 24 || frame == 54 || frame == 66)) ||
+        (joint_nodes_fixture() && (frame == 24 || frame == 54 || frame == 66 || frame == 122)) ||
         (polygon_tools_fixture() && (frame == 13 || frame == 51)) ||
         (uv_tools_fixture() && (frame == 13 || frame == 18 || frame == 41))) {
       // Sample the projected graph cards above the document status row.
@@ -2178,7 +2185,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
                                    frame == 47 || frame == 57 || frame == 66 || frame == 69 || frame == 108 || frame == 117)) ||
         (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
-        (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 || frame == 85)) ||
+        (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
+                                   frame == 85 || frame == 104 || frame == 109 || frame == 122)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (material_membership_fixture() && (frame == 30 || frame == 33 || frame == 40 || frame == 46 ||
                                            frame == 53 || frame == 60)) ||
@@ -2492,7 +2500,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (paint_tools_fixture()) focus_at = 125;
   if (shape_nodes_fixture()) focus_at = 125;
-  if (joint_nodes_fixture()) focus_at = 97;
+  if (joint_nodes_fixture()) focus_at = 129;
   if (node_navigation_fixture() || history_selection_fixture()) focus_at = 109;
   if (project_tray_fixture()) focus_at = 257;
   if (layer_nodes_fixture()) focus_at = 117;
@@ -3053,7 +3061,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66 || frame == 85 || frame == 93 || frame == 104)) ||
         (shape_nodes_fixture() && (frame == 23 || (frame >= 106 && frame <= 109) || (frame >= 115 && frame <= 118))) ||
         (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49 || frame == 65 || frame == 69 || frame == 78)) ||
-        (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73)) ||
+        (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73 || frame == 125)) ||
         (material_nodes_fixture() && (frame == 23 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (material_membership_fixture() && (frame == 23 || frame == 32 || frame == 35 ||
                                            frame == 44 || frame == 49 || frame == 56)) ||
@@ -3455,6 +3463,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
                      XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
   if (workspace_fixture()) {
     p->pose.orientation = {0, 0, 0, 1};
+    if (joint_nodes_fixture() && s->action && right(s->hand) && (frame == 106 || frame == 107)) {
+      p->locationFlags = 0;
+      report["joint_pose_tray_tracking_loss"] = true;
+    }
     if (!s->action) p->pose.position = {0, 1.6f, 0};
     else if (right(s->hand)) {
       p->pose.position = {node_values_fixture() ? -.17f : .10f, 1.36f, -.53f};

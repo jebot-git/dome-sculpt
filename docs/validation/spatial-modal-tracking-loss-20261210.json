@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-10",
+  "baseline": "8c2642addd1a30fe64bfa32a679a0e708ad3e35e",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "2dcfb86361306b92e884fdce9864ad04aa83376b55ae9a49f7a755377282ca31",
+  "baseline_application_sha256": "411ba361d8310b294f39875b915358eacb82259b11615022316c9c9653f74dd6",
+  "synthetic_runtime_sha256": "4981f32fd4b0217a809f818a175cfc752ba113fce6868abd580678db2df67bcf",
+  "native_helper_sha256": "9f2164f87d5b5feac378d924be198cd836be6516865e2308058687b841dbc6aa",
+  "arc_a770_gpu_release": {
+    "passed": 96,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 46,
+    "elapsed_seconds": 338.44,
+    "scope": "Registered spatial tray and authoring tests, object selection, controller-mounted texture paint, atomic write allocation, scene file and durable recovery. The software OpenGL rendering reference is outside this run. Both Intel GPUs produced byte-identical native archives for the joint tracking-loss replay."
+  },
+  "native": {
+    "uhd_770_checks_passed": {
+      "spatial-joint-nodes": 65,
+      "spatial-material-nodes": 30,
+      "spatial-shape-nodes": 78,
+      "spatial-layer-nodes": 68,
+      "spatial-node-uv-return": 32
+    },
+    "coverage": "Stage a Wrist rotation from the joint graph and try Apply as either controller loses tracking. The pose remains exact and the held trigger is ignored when tracking returns. A deliberate reopen finds Wrist and can apply a new edit. The UV fixture cancels an unaccepted draft, then separately loses tracking during an accepted transfer. The accepted coordinates publish and the queued Save writes that scene to the adopted project path.",
+    "baseline_result": "The first native tracking-loss case staged the rotation, then failed the requirement to cancel the mounted control while Apply was pressed.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "device": "Intel UHD Graphics 770",
+      "instrumented_sources": ["src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "checks_passed": 273,
+      "executable_sha256": "ef2459dc590bb63f26b7b34b8e9d88e471e92ac48a997efb988188452c1c65ff",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "test": "spatial-joint-nodes-openxr",
+    "coverage": "Paint and save a Wrist weight change. Open Pose rotation and stage a 90 degree turn. Drop the mounting controller's tracking while the pointing controller holds Apply, restore tracking without releasing Apply, then remount Joints and Save. The original pose and saved weight edit both survive. The prior application commits the staged pose during the same replay.",
+    "arc_a770": {"renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "frames": 132, "stereo_submissions": 113, "balanced_image_cycles": 226},
+    "uhd_770": {"renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)", "frames": 132, "stereo_submissions": 113, "balanced_image_cycles": 226},
+    "both_gpu_panel_backing_pixels_by_frame_and_eye": {
+      "104": [53627, 71048],
+      "109": [0, 0],
+      "110": [0, 0],
+      "122": [28870, 37853]
+    },
+    "final_archive_sha256_both_gpus": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+    "baseline_uhd_770": {
+      "wrist_rotation_wxyz": [0.7071068287, 0.7071068287, 0, 0],
+      "failed_assertion": "Losing tracking of the mounting controller must never apply the staged joint pose"
+    }
+  },
+  "remaining_validation": "Physical-headset stereo, tracking, legibility, reach and both-hand ergonomics."
+}

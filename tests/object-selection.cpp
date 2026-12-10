@@ -1668,10 +1668,37 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
        graph().pages == 2 && !graph().press, "An edit while closed rebuilds the joint browse context from the live rig");
  doc.object_visibility(source.objects()[2].id, true);
  click(joint_parent_tile);
+ const auto pose_slider = [&](float fraction) {
+   point(doc.frame().state->panel, (100.f + 420.f * fraction) / 640.f, 240.f / 640.f);
+   input.click(1);
+ };
+ for (size_t lost : {size_t(0), size_t(1)}) {
+   control(0);
+   pose_slider(.75f);
+   const auto before_loss = doc.frame().state;
+   check(before_loss->controls.parameter == VrParameter::RigRotation && before_loss->controls.value[0] > 45,
+         "A changed Wrist rotation is staged before the tracking interruption");
+   point(before_loss->panel, 470.f / 640.f, 609.f / 640.f);
+   input.f.hands[lost].tracked.valid = false;
+   input.f.hands[1].tracked.trigger = 1;
+   input.send();
+   const auto interrupted = doc.frame().state;
+   check(!interrupted->workspace && interrupted->controls.parameter == VrParameter::None &&
+         !interrupted->asset_busy && doc.copy_scene().encode() == base,
+         "Losing either controller cancels the mounted joint pose even as Apply is pressed");
+   input.f.hands[lost].tracked.valid = true;
+   input.send();
+   check(doc.frame().state->controls.parameter == VrParameter::None && !doc.frame().state->asset_busy &&
+         doc.copy_scene().encode() == base, "Tracking recovery cannot reuse the held Apply trigger");
+   input.f.hands[1].tracked.trigger = 0;
+   input.send();
+   open();
+   check(graph().active == 7 && graph().page == 1, "A deliberate reopen finds the live Wrist card");
+ }
  control(0);
  check(doc.frame().state->controls.parameter == VrParameter::RigRotation &&
        doc.frame().state->controls.title == "Wrist rotation delta", "Pose rotation binds the named joint to the shared control");
- point(doc.frame().state->panel, (100.f + 420.f * .75f) / 640.f, 240.f / 640.f); input.click(1);
+ pose_slider(.75f);
  point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
  input.send();
  check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Joints &&
@@ -3728,6 +3755,36 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  input.send();
  check(!doc.frame().state->uv && !doc.frame().state->workspace && doc.copy_scene().encode() == edited.encode(),
        "Losing the tray-side controller cancels the draft without changing the saved atlas");
+ if (from_nodes) {
+   hand.tracked.valid = true; input.send();
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.tracked.squeeze = 0; hand.joystick = false; input.send();
+   click(tab(size_t(origin)));
+   open_uv();
+   check(doc.wait_uv(), "The controller can reopen the accepted atlas after tracking returns");
+   modal(366, 85);
+   check(doc.wait_uv(), "A second rotation is ready to transfer");
+   const auto accepted_uv = doc.frame().state->uv->mesh->uv;
+   const auto save_target = doc.frame().state->project_path;
+   {
+     HoldAuthoringWorker hold(AuthoringWork::UvTransfer);
+     modal(470, 609);
+     hold.wait_for_worker();
+     click(slot(2));
+     hand.tracked.valid = false;
+     input.send();
+     check(!doc.frame().state->workspace && doc.frame().state->asset_busy &&
+           doc.copy_scene().encode() == edited.encode(),
+           "Tracking loss closes the progress tray and leaves the accepted UV transfer running");
+   }
+   check(doc.wait_asset() && doc.wait_mesh() && !doc.frame().state->uv && !doc.frame().state->workspace &&
+         doc.copy_scene().active().painted->mesh().uv == accepted_uv,
+         "The accepted UV coordinates publish after the controller is lost");
+   doc.save_async(directory / "tracking-loss.dsculpt").get();
+   check(Scene::load(save_target).encode() == doc.copy_scene().encode(),
+         "Save when ready persists the accepted UV transfer after losing tracking");
+ }
  doc.finish_spatial();
 }
 

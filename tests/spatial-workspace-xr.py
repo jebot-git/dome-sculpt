@@ -61,7 +61,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 260 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray or joint_nodes else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
@@ -463,7 +463,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after[1:] == before[1:]
         assert after[0]['painted'] == before[0]['painted'] and after[0]['material'] == before[0]['material']
         a, b = (objs[0]['deformation'] for objs in (before, after))
-        assert a['skeleton'] == b['skeleton'] and a['pose'] == b['pose']
+        assert a['skeleton'] == b['skeleton'] and a['pose'] == b['pose'], (
+            'Losing tracking of the mounting controller must never apply the staged joint pose')
         v0, v1 = (skin['skin']['vertices'] for skin in (a, b))
         actual = dict(v1[0])
         assert actual[7] > dict(v0[0])[7] and abs(sum(actual.values()) - 1) < 1e-6
@@ -654,7 +655,7 @@ if project_tray:
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 if joint_nodes:
-    assert state['weight_tray_save_ready']
+    assert state['weight_tray_save_ready'] and state['joint_pose_tray_tracking_loss']
 if shape_nodes:
     assert state['shape_brush_tray_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
@@ -710,7 +711,7 @@ samples = {
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74, 92, 97, 108, 117),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
-    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66, 74, 85, 88, 95),
+    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66, 74, 85, 88, 95, 104, 122, 128),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'material-membership': (6, 13, 18, 20, 24, 30, 33, 40, 46, 53, 60),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
@@ -805,6 +806,11 @@ for eye in ('0', '1'):
         assert branch['joint_child_accent_pixels'] > 25 and returned['joint_child_accent_pixels'] > 25, (
             'Return from History must retain the active child joint', eye, branch, returned)
         assert parent['joint_heading'] != returned['joint_heading'], 'Parent must return to the full joint graph'
+        before_loss, held, released, remounted = (images[str(f)][eye] for f in (104, 109, 110, 122))
+        assert before_loss['hash'] != parent['hash'], 'Pose rotation must open a modal before tracking is lost'
+        assert max(held['backing_pixels'], released['backing_pixels']) < before_loss['backing_pixels'] / 2, (
+            'Tracking loss closes the modal and keeps it closed when the held trigger returns')
+        assert abs(remounted['node_cards_backing_pixels'] - wrist) < 128, 'Remounting restores the live rig graph'
         # A controller must be able to see the return control as well as hit it.
         _, size, _, rgb = (output / f'runtime.json.tools-85-{eye}.ppm').read_bytes().split(b'\n', 3)
         width, height = map(int, size.split())

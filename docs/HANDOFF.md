@@ -25,15 +25,20 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate keeps a Projects row selected and ready
-to review after **Save current** rewrites the selected project. The tray uses
-the committed file's identity and still rejects a replacement made after
-review. All 96 tray, node and persistence checks passed on Arc A770,
-including 46 hardware-rendered synthetic OpenXR cases. Arc A770 and UHD 770
-replayed Save current → Open → a further node move → Save and produced
-byte-identical native archives.
+The latest oneAPI Release candidate cancels unconfirmed tray controls when
+either controller loses tracking. All 96 tray, node and persistence checks
+passed on Arc A770, including 46 hardware-rendered synthetic OpenXR cases.
+Arc A770 and UHD 770 kept the original pose and saved weight edit through
+the interrupted Wrist Apply sequence. The native UV test verifies that a
+transfer accepted before tracking loss finishes and saves its result.
 Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/spatial-save-review-20261210.json)
+[Current Release evidence](validation/spatial-modal-tracking-loss-20261210.json)
+
+The preceding Release candidate keeps a Projects row selected and ready to
+review after **Save current** rewrites it. It passed 96 tray, node and
+persistence checks, including 46 hardware-rendered synthetic OpenXR cases.
+Both Intel GPUs saved the same native archive after reopening and editing.
+[Save current Release evidence](validation/spatial-save-review-20261210.json)
 
 The preceding Release candidate added direct selection of an untitled
 recovery copy in **History → Projects**. It passed 93 tray and node checks
@@ -172,6 +177,11 @@ replaced outside Dome Sculpt after review still requires a fresh review.
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json) · [Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
+
+A control opened from a tray stays bound to its mounting and pointing
+controllers. Losing either controller cancels an unconfirmed control and
+waits for both hands to release. Confirmed work continues on its worker.
+[Modal tracking-loss evidence](validation/spatial-modal-tracking-loss-20261210.json)
 
 With the tray open, grip plus stick click on the other controller moves
 the tray to that hand. The current page, selection, and armed tool or

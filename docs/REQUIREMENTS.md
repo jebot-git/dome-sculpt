@@ -5353,6 +5353,12 @@ uses the accepted scene during the drag. Save when ready waits for the
 released edit and Undo or Redo restores its exact key and weight.
 [Mounted shape weight evidence](validation/spatial-shape-weight-20261209.json)
 
+Controls opened from mounted trays retain both the mounting and pointing
+controller's authority. Losing either controller cancels the unconfirmed
+control and requires both hands to release. Work already accepted by Apply
+continues on its existing worker.
+[Modal tracking-loss evidence](validation/spatial-modal-tracking-loss-20261210.json)
+
 The shape weight slider prepares a display-only preview while the tray
 captures scene input. The accepted mesh keeps its picking index. Skipping
 the per-preview index approximately halves the publication time for the

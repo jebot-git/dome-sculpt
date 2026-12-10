@@ -2107,18 +2107,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       !tracked_controller(frame.hands[resume->pointer]) ||
       !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked())) {
     const bool avatar_editor = resume->avatar_editor;
-    const bool procedural = resume->view->page == Page::Procedural;
-    const bool layer_opacity = resume->parameter == VrParameter::SculptOpacity;
-    const bool shape_control = resume->parameter == VrParameter::ShapeMirror || resume->parameter == VrParameter::MorphWeight;
-    const auto shape_parameter = resume->parameter;
-    const bool uv_draft = resume->parameter == VrParameter::UvEdit && !uv_accept_pending_;
-    const bool polygon_conversion = resume->parameter == VrParameter::PolygonConversion;
+    // The UV editor keeps its draft during an accepted transfer. Other
+    // accepted controls release their draft when they queue the worker.
+    const bool cancel_control = !desktop_ && !uv_accept_pending_ && control_before_ &&
+        state_.controls.parameter == resume->parameter && control_source_.generation == resume->source[0] &&
+        control_source_.object == resume->object && control_source_.edit_authority == resume->source[3];
     close_spatial_workspace_locked();
-    if (control_before_ && ((procedural && procedural_parameter(state_.controls.parameter)) ||
-        (layer_opacity && state_.controls.parameter == VrParameter::SculptOpacity) ||
-        (shape_control && state_.controls.parameter == shape_parameter) ||
-        (uv_draft && state_.controls.parameter == VrParameter::UvEdit) ||
-        (polygon_conversion && state_.controls.parameter == VrParameter::PolygonConversion))) {
+    if (cancel_control) {
       finish_control_locked(false);
       input_.cancel();
       state_.workspace_release = true;
