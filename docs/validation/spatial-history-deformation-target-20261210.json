@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-10",
+  "baseline": "fee53dc2051af68637995374a1b70e20cd6c70f1",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "32dd56c4ff72913695af0e6a5cf11b7d3dcc4de9c0c30b32c6d781fb26e32299",
+  "synthetic_runtime_sha256": "899949baab456b2beaddcfe52c5991641eae0e129c85fa5f35229ae5e6aeadd3",
+  "arc_a770_release": {
+    "selected_ctest_passed": 62,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-shape-nodes_checks_passed": 70,
+    "spatial-joint-nodes_checks_passed": 43,
+    "coverage": "Undo and Redo keep brushes armed on the same shape key or rig layout. Undo to a different shape key disarms the brush. Restoring an archived branch and undoing or redoing that restore disarm weight painting even when the joint index matches. Off-tray input cannot change the restored shape or weights before rearming.",
+    "baseline_countercheck": "With the same native fixtures, the baseline failed at the shape key handoff and the archived joint branch restore."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "spatial-shape-nodes_checks_passed": 70,
+    "spatial-joint-nodes_checks_passed": 43,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "executable_sha256": "95acde6764ac1ffe620e784585f0e81d0d33017f9d8e8ddf0c85cabd72d39f7f",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The shape run suppressed 16 allocations totaling 334356 bytes and the joint run suppressed 12 totaling 312460 bytes."
+  },
+  "openxr": {
+    "test": "spatial-shape-nodes-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 108,
+      "stereo_submissions": 92,
+      "balanced_image_cycles": 184
+    },
+    "arc_a770": {
+      "frames": 108,
+      "stereo_submissions": 92,
+      "balanced_image_cycles": 184
+    },
+    "coverage": "A controller arms the duplicated shape key and uses Undo with Tools still mounted. Both eyes show the brush disarmed on the restored key. Redo restores the accepted archive byte for byte.",
+    "saved_sha256": "11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive saved by the baseline replay.",
+    "baseline_countercheck": "The baseline saved the same archive with the paired fixture, but both eyes still showed the brush armed after Undo changed the active key."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands."
+}

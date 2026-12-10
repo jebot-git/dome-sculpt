@@ -621,14 +621,17 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
   view.graph.page = object_node_page(scene_, object, view.graph.children_of);
 }
 
-void Document::focus_spatial_history_result_locked(const SculptObject &previous, bool branch_restore) {
+void Document::focus_spatial_history_result_locked(const SculptObject &previous, bool branch_restore,
+                                                    size_t restored_shape) {
   auto &view = state_.workspace;
   if (!view) return;
   const auto &active = scene_.active();
   if (branch_restore || previous.id != active.id || previous.mesh_active != active.mesh_active) {
-    // Two branches can assign the same ID to different layers after their fork.
+    // Branches can reuse layer IDs, shape names and joint slots after their fork.
     view->paint_target.reset();
     view->sculpt_target.reset();
+    view->shape_brush.object.reset();
+    view->weight_paint.object.reset();
   } else {
     if (view->paint_target && active.mesh_active) {
       const auto from = active_texture_set(previous);
@@ -642,6 +645,27 @@ void Document::focus_spatial_history_result_locked(const SculptObject &previous,
       if (previous_mask != active_mask ||
           (!active_mask && previous.volume->active_layer() != active.volume->active_layer()))
         view->sculpt_target.reset();
+    }
+    if (view->shape_brush.object) {
+      const auto keys = [](const SculptObject &object) -> const MorphSet * {
+        return object.deformation && object.deformation->morphs ? &*object.deformation->morphs : nullptr;
+      };
+      const auto *from = keys(previous);
+      const auto *to = keys(active);
+      if (!from || !to || from->topology != to->topology || state_.morph_target >= from->targets.size() ||
+          restored_shape >= to->targets.size() || from->targets[state_.morph_target].name != to->targets[restored_shape].name)
+        view->shape_brush.object.reset();
+    }
+    if (view->weight_paint.object) {
+      const auto bones = [](const SculptObject &object) -> std::span<const Bone> {
+        if (!object.deformation || !object.deformation->skeleton) return {};
+        return object.deformation->skeleton->bones;
+      };
+      // Joint selection and weight locks are indexed by the rig's ordered bones.
+      if (!std::ranges::equal(bones(previous), bones(active), [](const Bone &a, const Bone &b) {
+            return a.name == b.name && a.parent == b.parent && a.deform == b.deform;
+          }))
+        view->weight_paint.object.reset();
     }
   }
   auto &graph = view->graph;

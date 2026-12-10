@@ -58,7 +58,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 102 if paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
+frames = 108 if shape_nodes else 102 if paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     joint_nodes or material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or node_navigation or project_save_as
@@ -647,7 +647,7 @@ samples = {
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 90, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
-    'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74),
+    'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74, 92, 97),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
@@ -775,6 +775,10 @@ for eye in ('0', '1'):
         before_sculpt, returned = (images[f][eye]['node_cards_backing_pixels'] for f in ('24', '47'))
         assert abs(before_sculpt - returned) < 128, (eye, before_sculpt, returned)
         assert images['64'][eye]['backing_pixels'] == images['69'][eye]['backing_pixels'] != images['66'][eye]['backing_pixels']
+        assert all(images[f][eye]['backing_pixels'] > 5000 for f in ('92', '97')), (
+            'Undo of the duplicate keeps Tools mounted')
+        assert images['92'][eye]['shape_with_tray_accent'] and not images['97'][eye]['shape_with_tray_accent'], (
+            'Undo of the duplicate disarms sculpt input on the restored key')
     elif node_batch_actions:
         frames_to_compare = [frame for frame in samples if frame != 38]
     elif brush_sliders:

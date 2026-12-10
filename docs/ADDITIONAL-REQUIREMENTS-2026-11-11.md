@@ -53,7 +53,10 @@ an archived branch that uses the same layer ID.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,
-save and return to its card.
+save and return to its card. Duplicate a key, arm its brush and Undo with
+Tools mounted. Check that the restored key is named and must be armed before
+sculpting. With weight painting armed, restore an archived branch and check
+that the brush needs to be armed again even if the same joint is selected.
 Select multiple objects by row and by pointing past Selection. With
 **Select objects** off in Nodes, inspect an inactive node and release over
 **Make active**. Check the **Active** label and the remaining selection,

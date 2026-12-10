@@ -1365,6 +1365,20 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  check(tools().page == Page::Tools && !tools().shape_brush.finishing && tools().undo == depth + 1 &&
        Scene::load(project).encode() == sculpted.encode(), "The mounted Save writes the exact accepted key in one scene edit");
+ check(doc.undo() && tools().shape_brush.object == body && doc.copy_scene().encode() == weighted.encode() &&
+       doc.redo() && tools().shape_brush.object == body && doc.copy_scene().encode() == sculpted.encode(),
+       "Undo and Redo keep mounted sculpting armed on the same shape key");
+ doc.select_shape_target(0);
+ check(tools().shape_brush.object == body, "An explicit key selection keeps the mounted brush available");
+ click(tab(size_t(Page::History))); click(history_node(0)); click(tab(size_t(Page::Tools)));
+ check(tools().page == Page::Tools && tools().shape_brush.available && !tools().shape_brush.object &&
+       doc.frame().state->morph_target == 7 && doc.copy_scene().encode() == weighted.encode(),
+       "Undo disarms mounted sculpting when it restores a different selected key");
+ ready();
+ tip(); squeeze(1); squeeze(0);
+ check(!doc.frame().state->native_pending && doc.copy_scene().encode() == weighted.encode(),
+       "Off-tray input cannot sculpt the restored key before rearming");
+ check(doc.redo() && doc.copy_scene().encode() == sculpted.encode(), "Redo restores the accepted stroke");
  click(joints_tab); control(1);
  check(!doc.frame().state->shape_sculpt && doc.frame().state->workspace->page == Page::Shapes,
        "Finish sculpting restores the regular view with the key graph in reach");
@@ -1641,12 +1655,31 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(wrist != row.end() && wrist->weight > .4f &&
        painted.active().painted->encode() == source.active().painted->encode(),
        "The tracked weight stroke increases Wrist's real influence and preserves texture paint");
- check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == painted.encode(),
-       "The worker records the weight stroke as one exact undoable edit");
+ check(doc.undo() && doc.copy_scene().encode() == base && tools().weight_paint.object == source.active().id &&
+       doc.redo() && doc.copy_scene().encode() == painted.encode() && tools().weight_paint.object == source.active().id,
+       "Undo and Redo restore the exact weights and keep mounted painting armed on the same joint");
  doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == painted.encode() && tools().page == Page::Tools &&
        !tools().weight_paint.finishing && tools().previous_edit == Edit::PaintWeights,
        "Ordered Save preserves the accepted wrist weights and the mounted History records the stroke by name");
+ check(doc.undo(), "The weight stroke can become an archived branch");
+ doc.object_visibility(source.objects()[2].id, false);
+ const auto forked = doc.copy_scene().encode();
+ click(tab(size_t(Page::History))); click(history_branches_tab); click(history_branch_tile(0));
+ click(tab(size_t(Page::Tools)));
+ check(tools().weight_paint.available && !tools().weight_paint.object && doc.frame().state->rig_joint == 7 &&
+       doc.copy_scene().encode() == painted.encode(),
+       "An archived branch restores the scene and disarms weight painting even when the joint index matches");
+ ready();
+ tip(); squeeze(1); squeeze(0);
+ check(!doc.frame().state->weight_samples && doc.copy_scene().encode() == painted.encode(),
+       "Off-tray input cannot paint weights on the restored branch before rearming");
+ click(paint_with_tray_tile);
+ check(doc.undo() && !tools().weight_paint.object && doc.copy_scene().encode() == forked,
+       "Undo across the archived branch restore disarms the rearmed weight brush");
+ click(paint_with_tray_tile);
+ check(doc.redo() && !tools().weight_paint.object && doc.copy_scene().encode() == painted.encode(),
+       "Redo across the archived branch restore also disarms the rearmed weight brush");
  click(tab(4));
  const auto state = doc.frame().state;
  const auto &object_nodes = state->workspace->graph;

@@ -521,7 +521,7 @@ void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   state_.hierarchy_hover = {-1, -1};
   record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::RestoreBranch,
                  .selection = std::move(selection), .shape_selection = HistoryShapeSelection{state_.morph_target, shape}});
-  focus_spatial_history_result_locked(transaction.before().active(), true);
+  focus_spatial_history_result_locked(transaction.before().active(), true, shape);
   bind_locked();
   publish_locked(true, false, true, shape);
   transaction.commit();
@@ -692,6 +692,8 @@ bool Document::undo_locked(bool redo, size_t count) {
   insert_copies(scene_, &SculptObject::painted, paints);
   insert_copies(scene_, &SculptObject::volume, sculpts);
   transaction.move_history(source, destination, count);
+  const auto restored_shape = recorded_shape ? shape :
+      shape_slot(scene_.active(), rig_object_ == scene_.active().id ? state_.morph_target : 0);
   if (redo && count == source.size()) branch = {};
   else {
     if (redo && branch.earlier)
@@ -707,12 +709,10 @@ bool Document::undo_locked(bool redo, size_t count) {
     std::erase_if(ids, [&](uint64_t id) {
       return std::ranges::find(scene_.objects(), id, &SculptObject::id) == scene_.objects().end();
     });
-    const auto fork_shape = recorded_shape ? shape :
-        shape_slot(scene_.active(), rig_object_ == active ? state_.morph_target : 0);
     branch.fork = {std::make_shared<const Scene>(scene_.snapshot()), content_, spatial_workspace::Edit::None,
-                   std::make_shared<const std::vector<uint64_t>>(std::move(ids)), fork_shape};
+                   std::make_shared<const std::vector<uint64_t>>(std::move(ids)), restored_shape};
   }
-  focus_spatial_history_result_locked(transaction.before().active(), branch_restore);
+  focus_spatial_history_result_locked(transaction.before().active(), branch_restore, restored_shape);
   bind_locked();
   publish_locked(true, false, exact_selection, recorded_shape ? std::optional<size_t>{shape} : std::nullopt);
   // Workers now own a detached snapshot of the destination. Preserve the

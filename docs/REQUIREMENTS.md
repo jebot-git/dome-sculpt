@@ -11,6 +11,10 @@ with Tools open, cancelling incomplete work, saving the accepted weights
 and returning to the joint graph.
 Mounted Shape Keys can hand the selected key to Tools, save its accepted
 stroke and return to the same graph page.
+History keeps those brushes armed while Undo or Redo stays on the same shape
+key or joint layout. Restoring a different key or rig layout disarms its
+mounted brush. Restoring an archived branch disarms both.
+[Shape and joint brushes after History evidence](validation/spatial-history-deformation-target-20261210.json)
 [Mounted weight paint evidence](validation/spatial-mounted-weight-paint-20261209.json) · [Mounted shape sculpt evidence](validation/spatial-mounted-shape-sculpt-20261209.json)
 Controller Undo and Redo remain available in mounted authoring trays.
 Buttons follow the active document or topology draft and respect panel

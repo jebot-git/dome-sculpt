@@ -164,10 +164,13 @@ the paint target. Both hands release before the next stroke. Changing the
 active object or field disarms the previous brush. Returning to a previous
 field still requires arming the brush.
 Undo and Redo also disarm the brush if they restore a different paint layer
-within that field. Restoring an archived branch disarms both paint and
-sculpt brushes, as does undoing or redoing that restore. Separate branches
-can reuse the same layer ID.
+within that field. Undo and Redo keep Shape sculpt armed on the same named key
+and topology. Weight paint stays armed on the same ordered joint layout.
+Restoring an archived branch disarms all four mounted brushes, as does undoing
+or redoing that restore. Separate branches can reuse layer IDs, key names and
+joint slots.
 [Brush target after History evidence](validation/spatial-history-brush-target-20261210.json)
+[Shape and joint brushes after History evidence](validation/spatial-history-deformation-target-20261210.json)
 The oneAPI Release run passed 61 checks on Arc A770, including 30
 hardware-rendered synthetic OpenXR cases. Eight additional projection and
 texture-set checks passed on UHD 770. The Materials round trip and paint

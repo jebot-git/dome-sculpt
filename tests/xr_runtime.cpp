@@ -896,6 +896,9 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 62: return {{.692f, .22f}};  // History
     case 73: return {{.308f, .22f}};  // Functions
     case 78: return {{.26f, .55f}};   // Save both shape edits
+    case 82: return {{.887f, .22f}};  // Nodes
+    case 86: return {{.36f, .075f}};  // Shape keys
+    case 89: return {{.50f, .753f}};  // Sculpt the duplicate
     default: return {};
     }
   }
@@ -1774,7 +1777,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : shape_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 ||
         frame == 29 || frame == 32 || frame == 38 || frame == 47 || frame == 51 ||
-        frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74
+        frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74 || frame == 92 || frame == 97
       : shape_weight_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 26 || frame == 34 || frame == 39 ||
         frame == 47 || frame == 57 || frame == 62 || frame == 66 || frame == 71 || frame == 75
@@ -1900,8 +1903,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         }
       image["history_target_pixels"] = foreground;
     }
-    if (paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 || frame == 57 ||
-                                 frame == 61 || frame == 71 || frame == 73 || frame == 89 || frame == 97)) {
+    const bool captured_shape_arm = shape_nodes_fixture() && (frame == 92 || frame == 97);
+    const bool captured_paint_arm = paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 ||
+        frame == 57 || frame == 61 || frame == 71 || frame == 73 || frame == 89 || frame == 97);
+    if (captured_shape_arm || captured_paint_arm) {
       // Sample the accent fill away from labels and the pointing ray.
       const auto perspective = .69f * std::tan(.6f);
       const float eye = s->eye ? -.032f : .032f;
@@ -1917,7 +1922,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
           }
         return accent > 60;
       };
-      if (frame == 9 || frame == 13 || frame == 73 || frame == 89 || frame == 97) {
+      if (captured_shape_arm) {
+        image["shape_with_tray_accent"] = accent_fill(.18f, .902f);
+      } else if (frame == 9 || frame == 13 || frame == 73 || frame == 89 || frame == 97) {
         image["paint_with_tray_accent"] = accent_fill(.18f, .902f);
       } else if (frame == 71) {
         image["material_card_accent"] = accent_fill(.18f, .465f);
@@ -2333,6 +2340,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!corner_uv_mode().empty()){focus_frame=frame;focus_at=corner_uv_mode()=="focus"?24:90;}
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (paint_tools_fixture()) focus_at = 99;
+  if (shape_nodes_fixture()) focus_at = 104;
   if (project_tray_fixture()) focus_at = 207;
   if (layer_nodes_fixture()) focus_at = 117;
   if (expression_tray_fixture()) focus_at = 200;
@@ -2635,7 +2643,8 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
   if (workspace_fixture()) {
     if (shape_nodes_fixture() && right(p->subactionPath) && (a->name == "undo" || a->name == "redo")) {
       const auto pressed = [&](unsigned step) {
-        return a->name == "undo" ? step >= 65 && step <= 66 : step >= 68 && step <= 70;
+        if (a->name == "undo") return (step >= 65 && step <= 66) || (step >= 94 && step <= 95);
+        return (step >= 68 && step <= 70) || (step >= 99 && step <= 100);
       };
       out->currentState = pressed(frame);
       out->changedSinceLastSync = frame && pressed(frame - 1) != pressed(frame);
