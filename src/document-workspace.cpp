@@ -91,7 +91,7 @@ spatial_workspace::Page browsing_page(const spatial_workspace::View &view) {
   case Page::Skin: return view.skin.back;
   case Page::RigFit: return view.fit.back;
   case Page::Procedural: return view.procedural.back;
-  case Page::Projection: return view.projection.paint ? Page::Projection : Page::Tools;
+  case Page::Projection: return Page::Tools;
   case Page::TextureSets: return view.texture_sets.return_to_materials ? Page::Materials : Page::Tools;
   default: return view.page;
   }
@@ -872,8 +872,11 @@ void Document::update_spatial_projection_locked() {
   }
   if (projection && projection->request != tray.request) {
     tray.request = projection->request;
-    tray.page = 0;
     tray.press.reset();
+  }
+  if (projection && projection->directory_request != tray.directory_request) {
+    tray.directory_request = projection->directory_request;
+    tray.page = 0;
   }
   tray.control_count = tray.entry_count = 0;
   const bool busy = projection && (projection->loading || projection->browsing);
@@ -882,15 +885,17 @@ void Document::update_spatial_projection_locked() {
     tray.controls.at(tray.control_count++) = {label, command, command_enabled_locked(command), active, false};
   };
   if (tray.browser) {
-    const auto count = busy ? 0 : projection->entries.size();
+    if (busy) {
+      tray.pages = 1;
+      add(projection->browsing ? "Cancel browsing" : "Cancel image load", Command::ProjectionPlace);
+      return;
+    }
+    const auto count = projection->entries.size();
     tray.pages = std::max(size_t(1), (count + projection_page_size - 1) / projection_page_size);
     tray.page = std::min(tray.page, tray.pages - 1);
     tray.entry_count = std::min(projection_page_size, count - tray.page * projection_page_size);
-    if (busy) add("Cancel browsing", Command::ProjectionPlace);
-    else {
-      add("Up folder", Command::ProjectionParent);
-      add("Back", Command::ProjectionBack);
-    }
+    add("Up folder", Command::ProjectionParent);
+    add("Back", Command::ProjectionBack);
     return;
   }
   if (busy) {
@@ -2170,7 +2175,8 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
-    .object_work = std::nullopt, .texture_sets = std::nullopt, .graph_page = graph.link ? graph.link->page : graph.page,
+    .object_work = std::nullopt, .texture_sets = std::nullopt, .projection = std::nullopt,
+    .graph_page = graph.link ? graph.link->page : graph.page,
     .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .history_return_graph = page == Page::History ? history.return_graph : std::nullopt,
@@ -2183,6 +2189,11 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   };
   if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
     location.object_work = nodes.edit;
+  if (view.page == Page::Projection) {
+    const auto &tray = view.projection;
+    location.projection = ProjectionLocation{spatial_workspace_source_locked(), tray.request,
+                                             tray.directory_request, tray.page};
+  }
   if (view.page == Page::TextureSets && view.texture_sets.object == location.active_object) {
     const auto &tray = view.texture_sets;
     auto faces = tray.owns_face_pick && tray.picking && texture_face_source_matches_locked(scene_.active())
@@ -2417,7 +2428,14 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     import_view_ = std::move(files->browser);
     import_source_ = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
   }
-  if (view.page == Page::Projection && location->active_object != scene_.active().id) view.page = Page::Tools;
+  if (const auto &saved = location->projection; saved && location->active_object == scene_.active().id &&
+      saved->source == spatial_workspace_source_locked() &&
+      saved->request == (state_.projection ? state_.projection->request : 0)) {
+    view.page = Page::Projection;
+    view.projection.request = saved->request;
+    view.projection.directory_request = saved->directory_request;
+    view.projection.page = saved->page;
+  }
   if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
   if (object_nodes_page(view.page) || view.history.return_graph ||
       (view.page == Page::Bake && view.bake.back == Page::Materials) ||
@@ -2678,6 +2696,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
          (view->page == Page::Skin && owns_skin(view->skin)) ||
          (view->page == Page::RigFit && (owns_fit(view->fit) || rig_fit_source_matches_locked())) ||
          (view->page == Page::Procedural && owns_procedural(view->procedural)) ||
+         (view->page == Page::Projection && mounted_contact_paint_pointer_locked()) ||
          (view->page == Page::Creator && owns_source_work(view->creator)) ||
          (view->page == Page::AddSculpt && owns_source_work(view->sculpt_creation)) ||
          (view->page == Page::NodeActions && owns_source_work(view->node_actions)) ||

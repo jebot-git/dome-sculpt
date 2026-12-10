@@ -1,0 +1,126 @@
+{
+  "date": "2026-12-10",
+  "baseline": "ea974aaf72d27fb2a675015eb268616ac1a914da",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "48f29e34a9eaca46a6384e573c0ef4c4694831fcfdb32e1cbc5452ae4b4ac3c7",
+  "synthetic_runtime_sha256": "e034b5c2c7b21069fcc4e46df84037ecf8756797e32ed57259e736e65198cee3",
+  "projection_controller_sha256": "efc5a6baa39709bd563715065abfa665059ebc2cadafa43710ae7c7a30829b46",
+  "projection_load_sha256": "15cd8caa50ec8564ff755762072314d242e9dadc43c9cebdbd2d913af24d7803",
+  "arc_a770_gpu_release": {
+    "passed": 153,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 59,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "projection-openxr",
+      "projection-tray-openxr",
+      "projection-mounted-paint-openxr"
+    ],
+    "scope": "Selected spatial, projection, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": {
+      "load": 50,
+      "tray": 39,
+      "mounted-paint": 28
+    },
+    "consecutive_passing_repetitions": {
+      "load": 10,
+      "tray": 10,
+      "mounted-paint": 10
+    },
+    "scope": "Close while holding a PNG row and remount on the other hand. Keep the same in-flight directory scan or PNG request. Cancel a later-page load without replacing the previous image or writing paint, and let a retried load finish with the tray closed. Either grip interruption cancels staged placement without publishing that pose. Remount to the image controls with fresh input and disarmed paint."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "load": 50,
+      "tray": 39,
+      "mounted-paint": 28
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/projection-controller.cpp",
+      "tests/projection-load.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-projection.cpp"
+    ],
+    "executable_sha256": {
+      "dome-sculpt-projection-controller-test": "d7f5a18994821cedf06f76d39d438d6ab8e45b808a1bc933d635e925fedbbde4",
+      "dome-sculpt-projection-load-test": "448b1b976d574bb70a078a26edf08294293c8ae9a6d496dd39d6fc61c1052d32"
+    },
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_projection_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 71,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            188.20544554455446,
+            -136.6910259156136
+          ],
+          "closed_tray_pixels": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            119.32994902111982,
+            -205.40546882533832
+          ],
+          "closed_tray_pixels": 0
+        }
+      },
+      "saved_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97",
+      "reopened_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 71,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            188.19873553364766,
+            -136.69988218913997
+          ],
+          "closed_tray_pixels": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            119.321094235342,
+            -205.40176132163404
+          ],
+          "closed_tray_pixels": 0
+        }
+      },
+      "saved_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97",
+      "reopened_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97"
+    },
+    "scope": "Close the mounted browser and reopen it on the other controller. Select and place the PNG, paint the actual mesh and save from Functions. Both eye captures show the handoff and placement. Cold Open and Save are byte-identical across both GPUs."
+  },
+  "synthetic_mounted_paint_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 79,
+      "checks": 13,
+      "saved_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 76,
+      "checks": 13,
+      "saved_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97"
+    }
+  },
+  "physical_headset": "Pending"
+}

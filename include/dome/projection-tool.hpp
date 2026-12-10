@@ -28,7 +28,7 @@ struct ProjectionView {
   std::filesystem::path directory;
   std::vector<ProjectionEntry> entries;
   size_t selected=0,parameter=0;
-  uint64_t request=0;
+  uint64_t request=0, directory_request=0;
   bool loading=false,browsing=false,placing=false;
   uint32_t placement_owner=0, tray_owner=0;
   std::array<uint64_t, 4> placement_source{};

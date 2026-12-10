@@ -126,6 +126,13 @@ target in Tools. Select a different named layer in Layers and return through
 the ordinary Tools tab. Check that the brush is disarmed. Use **Paint layer**
 from Layers to arm that target, then change channels, complete a stroke and
 use Save on the same tray.
+Open **Image projection**, browse to a later page of a PNG library and hold
+a file row. Close and remount on the other hand. Check the same folder and
+page, then release over the PNG on a fresh press. Remount during a second
+load to try **Cancel image load** and check that the previous image and
+page return. Place the projector, interrupt either controller while holding
+the trigger, and remount. The previous pose should return and the held
+trigger should require release before another action.
 From **Materials**, resize a field with paint that supports the target grid.
 While the resize is pending, check the field name and try **Save when ready**
 after moving the tray to the other hand. Check the named resize and field in

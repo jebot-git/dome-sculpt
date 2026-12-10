@@ -382,7 +382,10 @@ void mounted_paint(Document &doc, const std::filesystem::path &root, const std::
  check(!doc.frame().state->workspace, "Losing the tray wrist closes the controls and cancels the draft");
  wrist.tracked.valid = true; driver.send(); settled(doc);
  check(doc.copy_scene().encode() == original, "Wrist loss leaves the original paint exactly intact");
- mount(); click(projection_tab); click(projection_paint_tile);
+ mount();
+ check(view().page == Page::Projection && !view().projection.paint,
+       "Reopening after wrist loss returns to Projection with the brush disarmed");
+ click(projection_paint_tile);
 
  {
    HoldPaintWorker worker;
@@ -441,10 +444,12 @@ void tray_workflow(Document &doc, const std::filesystem::path &root, const std::
  auto &pointer = driver.frame.hands[1];
  wrist.tracked.valid = true;
  wrist.tracked.grip.position = {-.22f, 1.4f, -.44f};
- const auto mount = [&] {
-   wrist.tracked.squeeze = 1; driver.send();
-   wrist.joystick = true; driver.send();
-   wrist.joystick = false; wrist.tracked.squeeze = 0; driver.send();
+ const auto mount = [&](size_t owner = 0) {
+   auto &holder = driver.frame.hands[owner];
+   driver.send();
+   holder.tracked.squeeze = 1; driver.send();
+   holder.joystick = true; driver.send(0, 0, owner == 1);
+   holder.joystick = false; holder.tracked.squeeze = 0; driver.send();
  };
  const auto aim = [&](Tile box) {
    const auto state = doc.frame().state;
@@ -476,6 +481,15 @@ void tray_workflow(Document &doc, const std::filesystem::path &root, const std::
  check(doc.frame().state->projection->directory == library && doc.frame().state->workspace->projection.pages == 2,
        "A direct folder row opens its own paged file list");
  click(projection_page_tile(true));
+ aim(projection_entry_tile(1)); driver.send(0, 0, false, 1);
+ wrist.joystick = true; driver.send(0, 0, false, 1);
+ wrist.joystick = false; driver.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->projection->loading,
+       "Closing the browser clears an unfinished PNG press");
+ mount(1);
+ check(doc.frame().state->workspace->owner == 1 && doc.frame().state->workspace->page == Page::Projection &&
+       doc.frame().state->workspace->projection.page == 1 && !doc.frame().state->workspace->projection.press &&
+       doc.frame().state->projection->directory == library, "The other controller opens the same folder and page");
  click(projection_entry_tile(1)); ready();
  check(doc.frame().state->projection->image->name == "Stencil red.png" && !doc.frame().state->workspace->projection.browser,
        "Selecting a visible second-page file loads that exact PNG into the paint tools");
@@ -491,6 +505,7 @@ void tray_workflow(Document &doc, const std::filesystem::path &root, const std::
  check(doc.projection_settings().camera.width > width, "The mounted parameters adjust the shared projection width");
  control(5);
 
+ mount(0);
  control(3);
  check(!doc.frame().state->workspace && doc.frame().state->projection->placing &&
        doc.frame().state->projection->placement_owner == 2, "The pointing controller owns placement independently of the tray wrist");
@@ -513,6 +528,33 @@ void tray_workflow(Document &doc, const std::filesystem::path &root, const std::
  check(!doc.projection_settings().enabled, "The image tool can be disabled from the tray");
  control(1);
  check(doc.projection_settings().enabled, "The selected image can be re-enabled from the tray");
+
+ for (size_t lost : {size_t(0), size_t(1)}) {
+   control(3); driver.send();
+   pointer.tracked.grip.position.x += .2f;
+   driver.send(0, 0, false, 1);
+   check(doc.frame().state->projection->placement_pressed &&
+         std::abs(doc.projection_settings().camera.pose.position.x - placed.position.x) > .1f,
+         "A held placement shows the staged pose");
+   driver.frame.hands[lost].tracked.valid = false;
+   driver.send(0, 0, false, 1);
+   check(!doc.frame().state->workspace && !doc.frame().state->projection->placing &&
+         doc.projection_settings().camera.pose.position.x == placed.position.x,
+         "Tracking loss on either side rolls placement back to the accepted pose");
+   driver.send();
+   mount(1 - lost);
+   check(doc.frame().state->workspace && doc.frame().state->workspace->owner == 1 - lost &&
+         doc.frame().state->workspace->page == Page::Projection &&
+         doc.frame().state->projection->image->name == "Stencil red.png",
+         "Projection controls and the selected image reopen on the remaining controller");
+   driver.frame.hands[lost].tracked.valid = true;
+   if (lost == 1) {
+     aim(projection_control_tile(doc.frame().state->workspace->projection, 1));
+     driver.send(0, 0, false, 1); driver.send();
+     check(doc.projection_settings().enabled, "A recovered held trigger cannot toggle the remounted image");
+   } else driver.send();
+   if (lost == 0) mount(0);
+ }
 
  control(3); driver.send();
  pointer.tracked.grip.position.x += .2f;

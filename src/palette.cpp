@@ -963,7 +963,7 @@ void SpatialPalette::raster(const EditorState &s) {
           tile(projection_page_tile(false), "Previous", hovered(projection_previous), !tray.page);
           tile(projection_page_tile(true), "Next", hovered(projection_next), tray.page + 1 == tray.pages);
           text(320*unit_, 599*unit_, std::to_string(tray.page + 1) + " / " + std::to_string(tray.pages), fg);
-        } else if (!tray.entry_count && !projection->browsing && projection->error.empty())
+        } else if (!tray.entry_count && !projection->browsing && !projection->loading && projection->error.empty())
           text(320*unit_, 340*unit_, "No PNG images or folders", fg);
       } else if (projection) {
         if (projection->loading) text(320*unit_, 195*unit_, "Loading image…", fg);

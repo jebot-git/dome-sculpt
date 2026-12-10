@@ -25,6 +25,22 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Image Projection retains the folder, page and in-flight file request across
+Close or focused tracking loss. Cancel image load keeps the previous PNG
+and library page. A successful load can finish while the tray is closed.
+Tracking loss on either side of projector placement restores the last
+accepted pose, and the other hand can reopen the image controls. A held
+stroke interrupted by wrist loss leaves the brush disarmed on remount. The
+oneAPI Release passed 153 selected Arc A770 tests, including 59
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved and reopened
+the projected paint byte for byte. All 117 focused native checks passed under
+scoped host sanitizers, and the three native fixtures passed ten consecutive
+runs each.
+[Image Projection handoff evidence](validation/spatial-projection-handoff-20261210.json)
+
+Expressions still needs to recover its running Apply job after the tray
+closes or loses its holding controller.
+
 Texture Sets keeps the picked faces, destination field and browsed page
 through Close or focused tracking loss. The other hand can recover the same
 assignment or creation worker and its Cancel and Save when ready controls.

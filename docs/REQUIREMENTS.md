@@ -9,6 +9,14 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Image Projection restores the folder and page through tray Close or focused
+tracking loss. Either controller can recover and cancel the same directory
+scan or PNG load. A finished load appears on the next mount. Losing either
+controller during placement restores the previous pose and allows the
+remaining controller to reopen the image controls. Reopening after an
+interrupted paint stroke requires arming **Paint on mesh** again.
+[Image Projection handoff evidence](validation/spatial-projection-handoff-20261210.json)
+
 Texture Sets preserves a staged face selection and its destination when the
 tray closes or the holding controller loses tracking while the session is
 focused. It restores Cancel and Save when ready for the same accepted

@@ -66,10 +66,22 @@ with tempfile.TemporaryDirectory(prefix='dome-projection-xr-') as directory:
     panels = r['workspace_images']
     for eye in ('0', '1'):
      check(all(panels[str(f)][eye]['backing_pixels'] > panels['6'][eye]['backing_pixels'] + 1000
-               for f in (13, 18, 24, 37, 69)),
+               for f in (13, 18, 25, 36, 46, 69)),
            f'Eye {eye} shows the projection browser, image controls, returned tray, and Save')
-     check(panels['33'][eye]['backing_pixels'] < panels['24'][eye]['backing_pixels'],
+     check(panels['22'][eye]['backing_pixels'] == 0 and
+           panels['18'][eye]['tray_center_offset'] > 65 and panels['25'][eye]['tray_center_offset'] < -65,
+           f'Eye {eye} sees the closed file browser reopen on the other hand')
+     check(panels['41'][eye]['backing_pixels'] < panels['36'][eye]['backing_pixels'],
            f'Eye {eye} shows projector placement with the tray dismissed')
+    reopened = out / 'reopened.dsculpt'
+    reopened_report = out / 'reopen-runtime.json'
+    with (out / 'reopen.log').open('w') as stream:
+     subprocess.run([str(binary), '--xr', '--open', str(target), '--frames', '6', '--save', str(reopened)],
+                    env={**env, **input_fixture, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                    stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+    reopened_state = json.loads(reopened_report.read_text())
+    check(hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+          and reopened.read_bytes() == target.read_bytes(), 'XR cold Open retains the saved projected paint exactly')
   else:
    check(current==original,'Actual runtime focus loss cancels the complete unaccepted projected gesture')
    check(r.get('focus_losses')==1 and r.get('focus_regains')==1,'Projection cancellation crosses real loader focus-loss/regain events')

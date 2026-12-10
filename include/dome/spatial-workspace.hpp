@@ -317,7 +317,7 @@ struct SculptBrushTarget {
 };
 struct ProjectionTray {
   bool available = false, browser = false;
-  uint64_t request = 0;
+  uint64_t request = 0, directory_request = 0;
   size_t page = 0, pages = 1, entry_count = 0;
   std::optional<ProjectionEntryPress> press;
   std::optional<ProjectionPaintTarget> paint;
@@ -325,6 +325,11 @@ struct ProjectionTray {
   std::string paint_label;
   std::array<ToolControl, projection_control_count> controls{};
   size_t control_count = 0;
+};
+struct ProjectionLocation {
+  std::array<uint64_t, 4> source;
+  uint64_t request, directory_request;
+  size_t page;
 };
 
 inline constexpr size_t texture_set_page_size = 6;
@@ -834,6 +839,7 @@ struct TrayLocation {
   } object_graph;
   std::optional<ObjectNodeWork> object_work;
   std::optional<TextureSetLocation> texture_sets;
+  std::optional<ProjectionLocation> projection;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   std::optional<HistoryGraphReturn> history_return_graph;

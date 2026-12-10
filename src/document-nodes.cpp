@@ -720,7 +720,6 @@ void Document::focus_spatial_history_result_locked(const Scene &before, bool bra
     const bool follow_active = branch_restore || location->active_object != active.id;
     if (follow_active && object_nodes_page(location->page)) location->page = Page::Nodes;
     if (follow_active) location->history_return_graph.reset();
-    if (location->active_object != active.id && location->page == Page::Projection) location->page = Page::Tools;
     restore_history_graph(before, scene_, location->node, location->children_of, location->graph_page, follow_active);
     location->active_object = active.id;
     return;

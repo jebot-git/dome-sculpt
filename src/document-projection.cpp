@@ -128,7 +128,10 @@ void Document::projection_file(const FileJob &job) {
   }else if(task->kind==ProjectionLoad::Kind::Image) {
     next->image=std::move(image);next->settings=task->settings;
     next->settings.enabled=scene_.active().mesh_active&&!state_.shape_sculpt;next->settings.preview=true;next->panel=ProjectionPanel::Tools;
-  }else {next->directory=std::move(directory);next->entries=std::move(entries);next->selected=0;}
+  }else {
+    next->directory=std::move(directory);next->entries=std::move(entries);next->selected=0;
+    next->directory_request=task->request;
+  }
   Transaction transaction(*this);state_.projection=std::move(next);projection_load_.reset();state_.message=cancelled()?"Image load cancelled":task->kind==ProjectionLoad::Kind::Image?"Projection image ready":"Choose a PNG image";publish_locked(false,false);transaction.commit(false);
 }
 
@@ -197,7 +200,7 @@ void Document::projection_command_locked(SpatialCommand command, uint32_t pointe
       next->placement_owner = owner ? owner : 1;
       next->tray_owner = tray_owner;
       next->placement_source = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
-      if (tray_owner) close_spatial_workspace_locked();
+      if (tray_owner) dismiss_spatial_workspace_locked();
       input_.cancel();
       contact_rearmed_ = {};
     }
@@ -219,7 +222,15 @@ bool Document::process_projection_spatial_locked(const SpatialFrame &f){
   Transaction transaction(*this);
   const size_t hand=next->placement_owner?next->placement_owner-1:0;
   const auto &h=f.hands.at(hand);
-  const bool valid=f.focused&&f.head_valid&&ob::finite(f.head)&&std::isfinite(f.time)&&f.time>=0&&h.tracked.valid&&ob::finite(h.tracked.grip)&&std::isfinite(h.tracked.trigger);
+  const bool valid_frame=f.focused&&f.head_valid&&ob::finite(f.head)&&std::isfinite(f.time)&&f.time>=0;
+  const auto tracked_grip = [](const SpatialHand &hand) {
+    return hand.tracked.valid && ob::finite(hand.tracked.grip);
+  };
+  const auto tray_owner = next->tray_owner;
+  const bool tracked_tray = !tray_owner || (f.hands.at(tray_owner - 1).kind == DeviceKind::Controller &&
+      tracked_grip(f.hands.at(tray_owner - 1)));
+  const bool valid=valid_frame&&tracked_grip(h)&&std::isfinite(h.tracked.trigger)&&
+      tracked_tray;
   const auto source = std::array{state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
   const bool current = source == next->placement_source;
   bool finish=false,cancel=!valid||!current||h.joystick;
@@ -228,23 +239,25 @@ bool Document::process_projection_spatial_locked(const SpatialFrame &f){
     else if(next->placement_armed){next->placement_pressed=true;next->settings.camera.pose=ob::compose(ob::inverse(state_.canvas),h.tracked.grip);}
   }
   if(cancel||finish){
-    const auto tray_owner = next->tray_owner;
     clear_placement(*next, cancel);
     contact_rearmed_={};
     state_.selection_release={true,true};
     if (valid && current && tray_owner) {
-      const auto &wrist = f.hands.at(tray_owner - 1);
       auto &tray = state_.workspace.emplace();
-      tray.owner = wrist.kind == DeviceKind::Controller && wrist.tracked.valid && ob::finite(wrist.tracked.grip)
-          ? tray_owner - 1 : hand;
-      tray.page = spatial_workspace::Page::Projection;
+      tray.owner = tray_owner - 1;
+      tray.draft = spatial_workspace_draft_locked();
+      restore_spatial_tray_location_locked(tray);
       tray.panel = spatial_workspace_panel(f, tray.owner);
       state_.workspace_release = true;
     }
     else if(valid&&current){input_.retain_page(25,uint32_t(hand+1),7);state_.panel={h.tracked.grip.position,f.head.orientation,1};state_.panel.position=state_.panel.position+ob::rotate(f.head.orientation,{0,.08f,-.18f});}
-    else input_.cancel();
+    else {
+      if (!current || !valid_frame) state_.workspace_location.reset();
+      state_.workspace_release = tray_owner && current && valid_frame;
+      input_.cancel();
+    }
   }
-  state_.hands=valid?f.hands:detail::history_only_hands(state_.hands);
+  state_.hands=valid||(tray_owner&&valid_frame)?f.hands:detail::history_only_hands(state_.hands);
   state_.projection=std::move(next);publish_locked(false,false);transaction.commit(false);return true;
 }
 } // namespace dome
