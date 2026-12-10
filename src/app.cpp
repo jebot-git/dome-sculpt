@@ -261,18 +261,19 @@ struct Canvas : Fl_Gl_Window {
         view_focused=true;if(view_boundary)view_boundary();return 1;
       }
       if(event==FL_KEYDOWN&&Fl::event_key()==FL_Escape&&object_drag){document.end_object_grab(false);object_drag=false;suppress_drag=true;invalidate();return 1;}
-      if (event == FL_KEYDOWN && Fl::event_key() == FL_Escape &&
-          document.frame().state->menu) {
-        document.cancel_spatial_menu();
-        return 1;
-      }
-      if (event == FL_KEYDOWN && Fl::event_key() == FL_Escape && document.frame().state->avatar_read_only()) {
+      if (event == FL_KEYDOWN && Fl::event_key() == FL_Escape) {
         const auto state = document.frame().state;
-        if (state->vrm_gaze) document.stop_vrm_gaze();
-        else if (state->vrm_visibility_instance) document.toggle_vrm_visibility(VrmVisibilityMode::Authored);
-        else document.toggle_vrm_springs();
-        invalidate();
-        return 1;
+        if (state->menu || state->workspace) {
+          document.cancel_spatial_menu();
+          return 1;
+        }
+        if (state->avatar_read_only()) {
+          if (state->vrm_gaze) document.stop_vrm_gaze();
+          else if (state->vrm_visibility_instance) document.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+          else document.toggle_vrm_springs();
+          invalidate();
+          return 1;
+        }
       }
       if (document.frame().state->vrm_visibility == VrmVisibilityMode::HeadCamera &&
           (event == FL_PUSH || event == FL_DRAG || event == FL_RELEASE || event == FL_MOUSEWHEEL)) {

@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Sculpt Tools retains an armed brush for the same object and layer across a
+deliberate close or focused grip tracking loss. Fill, Clear and Invert mask
+keep their Cancel work and Save when ready controls available on the other
+hand. If work finishes while closed, the accepted result returns to the
+original Tools context. Escape uses the same mounted-tray close behavior.
+Remounting checks the active object and edit authority before restoring the
+brush. A held press cannot cancel work or start a stroke on the new hand.
+[Sculpt mask handoff evidence](validation/spatial-mask-handoff-20261210.json)
+
 The Avatar tray can recover a confirmed metadata, first-person and look-at,
 spring settings, springs and colliders, or constraints edit when either
 controller loses tracking while the session is focused. **Cancel work**

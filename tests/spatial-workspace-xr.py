@@ -741,6 +741,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
             assert any(x > 0 and value < mask['default'] for (x, y, z), value in changed.items())
             assert all(changed.get((-x, y, z)) == value for (x, y, z), value in changed.items()), changed
             assert clay['volume']['samples'] == initial_clay['volume']['samples'] and mesh == initial_mesh
+            reopened = output / 'reopened.dsculpt'
+            reopened_report = output / 'reopen-runtime.json'
+            with (output / 'reopen.log').open('w') as stream:
+                subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                               env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                               stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+            reopened_state = json.loads(reopened_report.read_text())
+            assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+            assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open must retain the exact sculpt mask'
         else:
             assert clay == initial_clay
             assert len(mesh['painted']['layers']) == 2, mesh['painted'].keys()
@@ -820,7 +829,8 @@ elif node_ungroup:
 elif sculpt_tools:
     assert state.get('node_sculpt_shortcut_visible') and state.get('node_sculpt_tools_ready'), (
         'The Sculpt card shortcut must open the armed brush and its Save control')
-    assert state.get('sculpt_mask_tools_restored'), 'Fill must return to the mounted mask brush'
+    assert state.get('sculpt_mask_holder_lost') and state.get('sculpt_mask_tools_restored'), (
+        'Fill must return to the mounted mask brush after grip tracking is interrupted')
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
@@ -831,7 +841,7 @@ samples = {
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 51, 54, 59, 79, 93, 106),
     'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
-    'sculpt-tools': (6, 9, 11, 15, 19, 29, 36, 38, 45, 50, 55, 59, 64),
+    'sculpt-tools': (6, 9, 11, 15, 19, 29, 36, 38, 45, 50, 55, 59, 62, 68),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 53, 57, 61, 64, 71, 73, 76, 86, 89, 97, 101, 116, 122),
     'polygon-tools': (6, 9, 13, 18, 23, 25, 29, 31, 33, 37, 39, 43, 46, 51, 55, 59, 62, 65),
@@ -879,7 +889,7 @@ samples = {
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }['joint-nodes' if joint_pose_apply else 'material-nodes' if material_grid else mode]
-if material_grid:
+if material_grid or sculpt_tools:
     samples = tuple(frame for frame in samples if frame != 50)
 for eye in ('0', '1'):
     before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)
@@ -1255,8 +1265,11 @@ for eye in ('0', '1'):
             'Tools must stay mounted before, during and after the mask stroke')
         assert images['29'][eye]['hash'] == images['45'][eye]['hash'], (
             'Redo must restore the mask stroke and its mounted Tools view')
-        assert images['55'][eye]['hash'] != images['59'][eye]['hash'], 'History must show the bulk mask Undo'
-        assert images['64'][eye]['hash'] == images['45'][eye]['hash'], 'Undo must restore the same mounted mask view'
+        assert images['50'][eye]['backing_pixels'] == 0, 'Grip loss must park the tray'
+        offsets = [images[str(frame)][eye]['tray_center_offset'] for frame in (45, 55, 68)]
+        assert offsets[0] > 65 and offsets[1] < -65 and offsets[2] > 65, (eye, offsets)
+        assert images['59'][eye]['hash'] != images['62'][eye]['hash'], 'History must show the bulk mask Undo'
+        assert images['68'][eye]['hash'] == images['45'][eye]['hash'], 'Undo must restore the same mounted mask view'
     elif skin_cleanup:
         frames_to_compare = (6, 13, 18, 24, 32, 59, 67)
         images = state['workspace_images']

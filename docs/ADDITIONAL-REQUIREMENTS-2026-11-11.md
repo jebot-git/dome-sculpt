@@ -116,8 +116,13 @@ the other hand. Check that the staged grid and seed return. Confirm Apply,
 close the tray and remount to check Cancel and Save when ready. Repeat from
 **Sculpt layers** and let Apply finish while the tray is closed. Remount to
 the new layer, then reopen Detail and compare the retained settings.
-Fill a mask with Tools mounted and undo that fill. Confirm the original brush
-returns and that a trigger held through completion cannot start a stroke.
+Fill a mask with Tools mounted. While the job is pending, close with Escape
+or interrupt grip tracking and remount on the other hand. Verify that
+**Cancel work** and **Save when ready** operate on the same job. Reopen after
+the job finishes and check the same mask brush. Undo the fill in History.
+Confirm that a held trigger cannot cancel the job or start a stroke after
+the tray moves. Switch the active object while Tools is closed and check that
+the previous brush stays disarmed on remount.
 On a painted mesh, choose **Paint** from Nodes and check the object and
 layer named in Tools. Open **Materials** directly from Tools. On a mesh with
 multiple fields, select a different field and check that Tools disarms the

@@ -315,6 +315,15 @@ struct SculptBrushTarget {
   std::optional<uint64_t> layer; // Empty while editing the object's mask.
   bool operator==(const SculptBrushTarget &) const = default;
 };
+struct SculptMaskWork {
+  std::array<uint64_t, 4> source;
+  std::weak_ptr<const AssetWork> work;
+};
+struct SculptToolsLocation {
+  uint64_t authority;
+  std::optional<SculptBrushTarget> target;
+  std::optional<SculptMaskWork> mask;
+};
 struct ProjectionTray {
   bool available = false, browser = false;
   uint64_t request = 0, directory_request = 0;
@@ -798,7 +807,7 @@ struct View {
   std::optional<BrushSliderPress> brush_slider_press;
   bool sculpt_available = false, sculpt_save_available = false;
   std::optional<SculptBrushTarget> sculpt_target;
-  std::weak_ptr<const AssetWork> sculpt_mask_work;
+  std::optional<SculptMaskWork> sculpt_mask_work;
   bool sculpt_mask_busy = false;
   bool tools_layers = false, tools_materials = false;
   struct SculptStroke {
@@ -854,6 +863,7 @@ struct TrayLocation {
   std::optional<ObjectNodeWork> object_work;
   std::optional<TextureSetLocation> texture_sets;
   std::optional<ProjectionLocation> projection;
+  std::optional<SculptToolsLocation> sculpt_tools;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   std::optional<HistoryGraphReturn> history_return_graph;

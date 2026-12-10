@@ -1,0 +1,131 @@
+{
+  "date": "2026-12-10",
+  "baseline": "f0c66d6f94411e6282653f4560c22077a93424e6",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "98465b7b140f7243cfe7bd9e636a179faff87c997a580ac2eaf6aaebb8b1f4fa",
+  "synthetic_runtime_sha256": "b7a3435f279866bee81c5667202d21154690292f39ae53915de608e654118e00",
+  "native_helper_sha256": "ada382c295d91a53f7615f6c5477d2c6c08419015ec04f7815c750e3b1f9837b",
+  "arc_a770_gpu_release": {
+    "passed": 167,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 64,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-mask-tray",
+      "spatial-sculpt-tools-openxr",
+      "spatial-tray-location",
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-project-tray-openxr"
+    ]
+  },
+  "native_uhd_770": {
+    "passes_by_fixture": {
+      "mask": 37,
+      "tray-location": 26
+    },
+    "consecutive_passing_repetitions_per_fixture": 10,
+    "scope": "Track the same gated mask job after grip loss or Escape, exercise ordered Save and Cancel, complete while closed, reject held input and stale brush targets, and restore keyboard-closed Selection context."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "mask": 37,
+      "tray-location": 26
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-sculpt.cpp"
+    ],
+    "executable_sha256": "5ddd45fa0e9b786e84b0145603b1878209205e1413aca1660da23968cfd53bbd",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_sculpt_mask_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 61,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            191.64818134735668,
+            -133.24166683329668,
+            191.64818134735668
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            122.7590833649943,
+            -200.54518042214988,
+            122.7590833649943
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "18a733a8c65432eb3c7ed0baa3a1ce6067c18c72ec166007defc357bb86b1d0e",
+      "reopened_sha256": "18a733a8c65432eb3c7ed0baa3a1ce6067c18c72ec166007defc357bb86b1d0e"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 61,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            191.64818134735668,
+            -133.24166683329668,
+            191.64818134735668
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            122.7590833649943,
+            -200.54518042214988,
+            122.7590833649943
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "18a733a8c65432eb3c7ed0baa3a1ce6067c18c72ec166007defc357bb86b1d0e",
+      "reopened_sha256": "18a733a8c65432eb3c7ed0baa3a1ce6067c18c72ec166007defc357bb86b1d0e"
+    },
+    "scope": "Enter the mask brush from Nodes, paint symmetric mask strokes, queue Fill, lose the original holder, recover the brush on the other hand, undo Fill in History and transfer back for Save. Both eyes see the tray absent during tracking loss. Cold Open preserves the project bytes."
+  },
+  "private_nested_dome_d": {
+    "renderer": "Dome compositor renderer: vulkan (zink Vulkan 1.4(Intel(R) Arc(tm) A770 Graphics (DG2) (INTEL_OPEN_SOURCE_MESA)))",
+    "compositor_sha256": "3a8f84af9e4e9dc62ba3d775646f1a1aca13c79f5c90478ec7e52244e1ca54f8",
+    "passes": 9,
+    "client_library_mappings": [
+      "/opt/fltk-vr/bdf-runtime/lib/libcairo.so.2.11804.4",
+      "/opt/fltk-vr/bdf-runtime/lib/libfreetype.so.6.20.6",
+      "/opt/fltk-vr/bdf-runtime/lib/libharfbuzz.so.0.61410.0",
+      "/opt/fltk-vr/toolkit/lib/libfltk.so.1.4.5",
+      "/opt/fltk-vr/toolkit/lib/libfltk_gl.so.1.4.5",
+      "/opt/fltk-vr/toolkit/lib/libfltk_images.so.1.4.5"
+    ],
+    "checks": [
+      "Native Wayland sculpt window publishes the installed Dome Sculpt application identity",
+      "DomeD focuses native mask controls under the same application identity",
+      "Mask modal isolates document worker commands in the universal menu",
+      "Actual Wayland mask numeric fields expose native universal-menu text editing",
+      "Universal File Close cancels mask controls and preserves the exact native project",
+      "DomeD keyboard menu navigation publishes real background global protection",
+      "DomeD mask worker retains the exact sculpt field",
+      "DomeD universal Undo restores the entire mask worker transaction",
+      "DomeD Ctrl+W cancels the mask dialog and retains the project"
+    ],
+    "scope": "Native Wayland mask controls and canonical universal-menu smoke."
+  },
+  "physical_headset": "Pending"
+}

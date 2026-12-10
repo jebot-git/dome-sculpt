@@ -2156,13 +2156,9 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  check(doc.wait_mesh(), "The multi-object project with a partial sculpt mask opens");
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
- const auto aim = [&](Tile box) {
-   const auto panel = view().panel;
-   const auto u = box.x + box.width / 2, v = box.y + box.height / 2;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
-                                 panel.orientation, 1};
- };
- const auto click = [&](Tile box) { aim(box); input.click(1); };
+ size_t pointing = 1;
+ const auto aim = [&](Tile box) { input.aim_tray(pointing, box); };
+ const auto click = [&](Tile box) { aim(box); input.click(pointing); };
  const auto tool = [&](std::string_view label) {
    const auto tray = view();
    for (size_t i = 0; i < tray.tool_count; ++i) {
@@ -2180,13 +2176,27 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  tool("Edit mask");
  tool("Remove protection");
  const auto masked = doc.copy_scene().encode();
- const auto owner = view().owner;
+ const size_t owner = view().owner;
+ auto &holder = input.f.hands[owner].tracked;
+ const auto still_working = [&](size_t controller) {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->owner == controller && state->workspace->page == Page::Tools &&
+       state->workspace->sculpt_mask_busy && state->workspace->sculpt_target == SculptBrushTarget{first, std::nullopt} &&
+       state->can_save_after_asset && state->can_cancel_asset;
+ };
  {
    HoldAuthoringWorker hold(AuthoringWork::FillMask);
    tool("Fill mask"); hold.wait_for_worker();
-   check(view().sculpt_mask_busy && view().sculpt_target == SculptBrushTarget{first, std::nullopt} && view().owner == owner &&
-         doc.frame().state->can_save_after_asset && doc.copy_scene().encode() == masked,
+   check(still_working(owner) && doc.copy_scene().encode() == masked,
          "Fill keeps Tools mounted while only the detached mask changes");
+   holder.valid = holder.aimValid = false; holder.trigger = 1; input.send();
+   check(!doc.frame().state->workspace, "Losing the tray holder parks the accepted mask job");
+   input.mount(1); pointing = 0;
+   check(still_working(1), "The tracked hand recovers the original mask job and its Save control");
+   aim(asset_tray_cancel_tile); holder.valid = holder.aimValid = true; input.send();
+   holder.trigger = 0; input.send();
+   check(still_working(1) && !doc.asset_status().cancelling,
+         "A trigger held across recovery cannot cancel the mask job");
    click(asset_tray_save_tile);
    click(asset_tray_cancel_tile);
  }
@@ -2197,6 +2207,10 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
    HoldAuthoringWorker hold(AuthoringWork::FillMask);
    tool("Fill mask"); hold.wait_for_worker();
    check(Scene::load(project).encode() == source.encode(), "Cancellation skips its queued Save");
+   doc.cancel_spatial_menu(); input.send();
+   check(!doc.frame().state->workspace, "Escape closes Tools while its accepted mask job keeps running");
+   input.mount(owner); pointing = 1;
+   check(still_working(owner), "Remounting after Escape recovers the same pending Fill controls");
    click(asset_tray_save_tile);
    input.point(1, {.12f, 0, .18f}, true);
    input.f.hands[1].tracked.trigger = .8f;
@@ -2225,9 +2239,17 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  input.send();
  tool("Fill mask"); check(doc.wait_asset(), "A second Fill completes");
  input.send();
- tool("Clear mask");
- check(doc.wait_asset() && doc.copy_volume().mask_sample({}) == 0 && view().previous_edit == Edit::ClearSculptMask &&
-       view().sculpt_target == SculptBrushTarget{first, std::nullopt}, "Clear returns to the same mounted brush");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::FillMask);
+   tool("Clear mask"); hold.wait_for_worker();
+   click(close_tab);
+ }
+ check(doc.wait_asset() && !doc.frame().state->workspace && doc.copy_volume().mask_sample({}) == 0,
+       "An accepted Clear can finish with the tray closed");
+ input.mount(1); pointing = 0;
+ check(view().page == Page::Tools && view().owner == 1 && view().previous_edit == Edit::ClearSculptMask &&
+       view().sculpt_target == SculptBrushTarget{first, std::nullopt}, "Clear returns to the same brush on the other hand");
+ input.mount(owner); pointing = 1;
  input.send();
  click(tab(size_t(Page::Selection)));
  doc.select_objects(std::array{painted, first, second}, ObjectSelection::Replace);
@@ -2303,6 +2325,13 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  doc.sculpt_settings(mask);
  check(view().page == Page::Tools && !view().sculpt_target,
        "A mask mode change from outside mounted Tools retires the armed sculpt layer");
+ input.send(); click(sculpt_with_tray_tile);
+ check(view().sculpt_target == SculptBrushTarget{second, std::nullopt}, "The current object can arm its own mask");
+ doc.cancel_spatial_menu(); input.send();
+ doc.select_object(first);
+ input.mount(1);
+ check(view().page == Page::Tools && !view().sculpt_target,
+       "An active object change while Tools is closed retires its previous mask brush");
  doc.finish_spatial();
 }
 
@@ -5615,9 +5644,9 @@ void tray_location() {
  const bool browse_forward = view().selection_tray.page == 0;
  click(selection_page_tile(browse_forward));
  const size_t browse_page = browse_forward ? 1 : 0;
- click(close_tab); stick(0, 1);
+ doc.cancel_spatial_menu(); input.send(); stick(0, 1);
  check(view().page == Page::Selection && view().selection_tray.page == browse_page && view().selection_tray.multi,
-       "Selection keeps its browse page and multi-select preference");
+       "Closing from the keyboard keeps Selection's browse page and multi-select preference");
  click(close_tab);
  input.f.focused = false; input.send();
  input.f.focused = true; input.send();

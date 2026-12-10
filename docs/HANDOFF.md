@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Sculpt Tools retains the current brush across Close, Escape or focused grip
+tracking loss when the object and layer still match. The other hand can recover
+the same Fill, Clear or Invert mask job and its **Cancel work** and
+**Save when ready** controls. If the job finishes while closed, the tray returns
+to the original brush. An active object change while closed disarms it. Both
+Intel GPUs saved and reopened the same project after remount and History Undo.
+All 63 focused native checks passed under scoped host sanitizers and in ten
+consecutive Release runs of each fixture. Nine mask and universal-menu checks
+passed in a private native Wayland DomeD session. The Arc A770 oneAPI Release
+passed all 167 selected checks, including 64 hardware-rendered synthetic
+OpenXR replays.
+[Sculpt mask handoff evidence](validation/spatial-mask-handoff-20261210.json)
+
 Confirmed metadata, first-person and look-at, spring settings, springs and
 colliders, and constraint edits return to progress controls in Avatar.
 Close or focused tracking loss lets the other hand recover the same job

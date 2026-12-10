@@ -363,9 +363,11 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (projection_tray_fixture() && step == 23) ||
       (expression_tray_fixture() && step == 88) ||
       (avatar_tray_fixture() && step == 39) ||
+      (sculpt_tools_fixture() && step == 52) ||
       (add_sculpt_fixture() && step == 39) || (node_ungroup_fixture() && step == 39) ||
       (node_actions_fixture() && step == 67);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
+      (sculpt_tools_fixture() && step == 66) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
       (readonly_nodes_fixture() && step == 60) ||
@@ -387,6 +389,7 @@ bool workspace_right_pointer() {
       (projection_tray_fixture() && frame >= 23 && frame < 34) ||
       (expression_tray_fixture() && frame >= 88 && frame < 93) ||
       (avatar_tray_fixture() && frame >= 39) ||
+      (sculpt_tools_fixture() && frame >= 52 && frame < 66) ||
       (add_sculpt_fixture() && frame >= 39 && frame < 53) ||
       (node_ungroup_fixture() && frame >= 39) || (node_actions_fixture() && frame >= 67);
 }
@@ -1291,10 +1294,10 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 37: return {{.82f, .525f}};   // Restore the stroke
     case 40: return {{.115f, .22f}};   // Tools
     case 47: return {{.18f, .744f}};   // Fill mask through the mounted worker
-    case 54: return {{.694f, .22f}};   // History after Fill
-    case 58: return {{.18f, .525f}};   // Undo only the bulk mask edit
-    case 61: return {{.115f, .22f}};   // Return to the same mask brush
-    case 66: return {{.82f, .926f}};   // Save directly from sculpt Tools
+    case 57: return {{.694f, .22f}};   // History on the remounted tray
+    case 61: return {{.18f, .525f}};   // Undo only the bulk mask edit
+    case 64: return {{.115f, .22f}};   // Return to the same mask brush
+    case 69: return {{.82f, .926f}};   // Save after transferring Tools back
     default: return {};
     }
   }
@@ -1916,7 +1919,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         report["node_sculpt_shortcut_visible"] = true;
       if (frame == 15 && tray_label_visible(.18f, .375f) && tray_label_visible(.82f, .926f))
         report["node_sculpt_tools_ready"] = true;
-      if (frame == 50 && tray_label_visible(.50f, .375f) && tray_label_visible(.82f, .926f))
+      if (frame == 55 && tray_label_visible(.50f, .375f) && tray_label_visible(.82f, .926f))
         report["sculpt_mask_tools_restored"] = true;
     }
     if (node_actions_fixture()) {
@@ -2164,7 +2167,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 46 || frame == 47 || frame == 50 || frame == 58 || frame == 61 || frame == 65 || frame == 68 || frame == 73
       : sculpt_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 11 || frame == 15 || frame == 19 || frame == 24 || frame == 29 ||
-        frame == 36 || frame == 38 || frame == 45 || frame == 50 || frame == 55 || frame == 59 || frame == 64
+        frame == 36 || frame == 38 || frame == 45 || frame == 50 || frame == 55 || frame == 59 || frame == 62 || frame == 68
       : brush_sliders_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 20 || frame == 24 ||
         frame == 26 || frame == 32 || frame == 36 || frame == 38 || frame == 41 || frame == 45
@@ -2191,6 +2194,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (projection_tray_fixture() && (frame == 18 || frame == 25)) ||
         (expression_tray_fixture() && (frame == 79 || frame == 90)) ||
         (avatar_tray_fixture() && (frame == 18 || frame == 41)) ||
+        (sculpt_tools_fixture() && (frame == 45 || frame == 55 || frame == 68)) ||
         (files_import_handoff_fixture() && (frame == 32 || frame == 47))) {
       int64_t column_sum = 0;
       size_t count = 0;
@@ -2897,7 +2901,7 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       (node_ungroup_fixture() && (
        (frame == 34 && !report.value("node_ungroup_published", false)) ||
        (frame == 41 && !report.value("node_ungroup_remounted", false))));
-  const bool wait_sculpt_mask = sculpt_tools_fixture() && frame == 50 &&
+  const bool wait_sculpt_mask = sculpt_tools_fixture() && frame == 55 &&
       !report.value("sculpt_mask_tools_restored", false);
   const bool wait_files_import = files_import_handoff_fixture() && frame == 54 &&
       !report.value("files_import_ready", false);
@@ -3772,6 +3776,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["avatar_apply_holder_lost"] = true;
     }
+    if (sculpt_tools_fixture() && s->action && right(s->hand) && frame >= 49 && frame <= 51) {
+      p->locationFlags = 0;
+      report["sculpt_mask_holder_lost"] = true;
+    }
     if ((uv_handoff_fixture() || uv_remount_fixture()) && s->action && right(s->hand) && (frame == 37 || frame == 38)) {
       p->locationFlags = 0;
       report["uv_original_controller_lost"] = true;
@@ -3804,7 +3812,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
           (detail_tray_fixture() && frame >= 57) || (creator_tray_fixture() && frame >= 45 && frame < 74) ||
           ((add_sculpt_fixture() || node_actions_fixture() || node_ungroup_fixture() || files_import_handoff_fixture() ||
             material_grid_fixture() || material_membership_fixture() || projection_tray_fixture() ||
-            expression_tray_fixture() || avatar_tray_fixture()) &&
+            expression_tray_fixture() || avatar_tray_fixture() || sculpt_tools_fixture()) &&
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};

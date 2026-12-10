@@ -278,8 +278,10 @@ void Document::update_spatial_tools_locked() {
   const auto &mask = state_.sculpt_settings;
   const auto &weights = state_.weights;
   const bool editable = spatial_workspace_ready_locked() && object_editable_locked(object.id);
-  const auto mask_work = view.sculpt_mask_work.lock();
-  const bool mask_busy = state_.asset_busy && mask_work && mask_work == asset_work_.load();
+  const auto &mask_job = view.sculpt_mask_work;
+  const auto mask_work = mask_job ? mask_job->work.lock() : nullptr;
+  const bool mask_busy = state_.asset_busy && mask_work && mask_work == asset_work_.load() &&
+      mask_job->source == spatial_workspace_source_locked();
   if (view.sculpt_mask_busy && !mask_busy) {
     view.sculpt_mask_work.reset();
     state_.workspace_release = true;
@@ -2193,7 +2195,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
-    .object_work = std::nullopt, .texture_sets = std::nullopt, .projection = std::nullopt,
+    .object_work = std::nullopt, .texture_sets = std::nullopt, .projection = std::nullopt, .sculpt_tools = std::nullopt,
     .graph_page = graph.link ? graph.link->page : graph.page,
     .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
@@ -2208,6 +2210,9 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   };
   if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
     location.object_work = nodes.edit;
+  if (view.page == Page::Tools && !view.sculpt_stroke && (view.sculpt_target || view.sculpt_mask_busy))
+    location.sculpt_tools = SculptToolsLocation{state_.edit_authority, view.sculpt_target,
+                                               view.sculpt_mask_busy ? view.sculpt_mask_work : std::nullopt};
   if (view.page == Page::Projection) {
     const auto &tray = view.projection;
     location.projection = ProjectionLocation{spatial_workspace_source_locked(), tray.request,
@@ -2328,6 +2333,19 @@ void Document::finish_spatial_avatar_apply_locked(const std::shared_ptr<AssetWor
   }
 }
 
+void Document::finish_spatial_sculpt_mask_locked(const std::shared_ptr<AssetWork> &work, uint64_t object,
+                                                 uint64_t authority) {
+  auto &location = state_.workspace_location;
+  if (location && location->sculpt_tools && location->generation == state_.generation &&
+      location->active_object == object && scene_.active().id == object && location->sculpt_tools->authority == authority) {
+    auto &mask = location->sculpt_tools->mask;
+    if (mask && mask->work.lock() == work) {
+      location->content = content_;
+      mask.reset();
+    }
+  }
+}
+
 void Document::finish_spatial_texture_sets_locked(const std::shared_ptr<AssetWork> &work, uint64_t object,
                                                   uint64_t authority) {
   using spatial_workspace::Page;
@@ -2363,6 +2381,13 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   view.topology_return_to_nodes = location->topology_return_to_nodes;
   view.selection_tray.page = location->selection_page;
   view.selection_tray.multi = location->selection_multi;
+  if (const auto &tools = location->sculpt_tools; tools && location->active_object == scene_.active().id &&
+      location->content == content_ && tools->authority == state_.edit_authority) {
+    view.sculpt_target = tools->target;
+    if (const auto &mask = tools->mask; mask && state_.asset_busy &&
+        mask->source == spatial_workspace_source_locked() && mask->work.lock() == asset_work_.load())
+      view.sculpt_mask_work = mask;
+  }
   if (location->content == content_) {
     view.history.page = location->history_page;
     view.history.draft = view.draft;
@@ -2772,6 +2797,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (view && !tracked_controller(frame.hands[view->owner])) {
     const bool resumable = view->draft == draft && !resume &&
         ((view->page == Page::Functions && pending_topology) ||
+         (view->page == Page::Tools && view->sculpt_mask_work && owns_source_work(*view->sculpt_mask_work)) ||
          (view->page == Page::Remesh && owns_source_work(view->remesh)) ||
          (view->page == Page::Bake && owns_bake(view->bake)) ||
          (view->page == Page::Skin && owns_skin(view->skin)) ||
@@ -2835,7 +2861,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool mounted_asset_update = view && state_.asset_busy &&
       ((view->page == Page::Tools && !view->paint_layer_work.expired() &&
         view->paint_layer_work.lock() == asset_work_.load()) ||
-       (view->page == Page::Tools && view->sculpt_mask_busy && view->sculpt_mask_work.lock() == asset_work_.load()) ||
+       (view->page == Page::Tools && view->sculpt_mask_work && owns_source_work(*view->sculpt_mask_work)) ||
        (view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
        (view->page == Page::Bake && owns_bake(view->bake)) ||
@@ -2899,6 +2925,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         owns_source_work(*location->node_actions);
     const bool reopen_object_edit = location && location->object_work && location->draft == draft &&
         location->active_object == scene_.active().id && owns_source_work(*location->object_work);
+    const bool reopen_sculpt_mask = location && location->sculpt_tools && location->sculpt_tools->mask &&
+        location->draft == draft && location->active_object == scene_.active().id &&
+        owns_source_work(*location->sculpt_tools->mask);
     const bool reopen_expression_apply = location && location->expression_apply && location->draft == draft &&
         location->active_object == scene_.active().id && owns_source_work(*location->expression_apply);
     const bool reopen_avatar_apply = location && location->avatar && location->avatar->apply && location->draft == draft &&
@@ -2910,7 +2939,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         location->files_import->browser->request == import_request_.load() && owns_source_work(*location->files_import);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
         !reopen_fit && !reopen_procedural && !reopen_creator && !reopen_sculpt_creation && !reopen_node_actions &&
-        !reopen_object_edit && !reopen_expression_apply && !reopen_avatar_apply && !reopen_texture_sets &&
+        !reopen_object_edit && !reopen_sculpt_mask && !reopen_expression_apply && !reopen_avatar_apply && !reopen_texture_sets &&
         !reopen_import && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
